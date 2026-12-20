@@ -2,6 +2,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 
 class ConnectThread extends Thread {
   Socket clientSocket;
@@ -12,12 +13,27 @@ class ConnectThread extends Thread {
 
   public void run() {
     try {
-      InputStream inputStream = clientSocket.getInputStream();
-      byte[] buffer = new byte[1024];
-      int bytesRead;
+      RespParser parser = new RespParser(clientSocket.getInputStream());
+      String[] parts;
 
-      while ((bytesRead = inputStream.read(buffer)) != -1) {
-        clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+      while ((parts = parser.readCommand()) != null) {
+        if (parts.length == 0) {
+          continue;
+        }
+
+        if (parts[0].equals("PING")) {
+          clientSocket.getOutputStream().write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        else if (parts[0].equals("ECHO")) {
+          String arg = "";
+
+          if (parts.length > 1) {
+            arg = parts[1];
+          }
+
+          String resp = "$" + arg.getBytes(StandardCharsets.UTF_8).length + "\r\n" + arg + "\r\n";
+          clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+        }
       }
     }
     catch (IOException e) {
@@ -32,6 +48,75 @@ class ConnectThread extends Thread {
         System.out.println("IOException: " + e.getMessage());
       }
     }
+  }
+}
+
+class RespParser {
+  private InputStream input;
+
+  RespParser(InputStream input) {
+    this.input = input;
+  }
+
+  String[] readCommand() throws IOException {
+    String firstLine = readLine();
+
+    if (firstLine == null) {
+      return null;
+    }
+    if (!firstLine.startsWith("*")) {
+      return null;
+    }
+
+    String[] parts = new String[Integer.parseInt(firstLine.substring(1))];
+
+    for (int i = 0; i < parts.length; i++) {
+      String header = readLine();
+
+      if (header == null) {
+        return null;
+      }
+
+      int length = Integer.parseInt(header.substring(1));
+      parts[i] = readBulk(length);
+    }
+    return parts;
+  }
+
+  private String readLine() throws IOException {
+    StringBuilder sb = new StringBuilder();
+    int b;
+
+    while((b = input.read()) != -1) {
+      if (b == '\n') {
+        break;
+      }
+      if (b != '\r') {
+        sb.append((char) b);
+      }
+    }
+
+    if (b == -1 && sb.isEmpty()) {
+      return null;
+    }
+    return sb.toString();
+  }
+
+  private String readBulk(int length) throws IOException {
+    byte[] data = new byte[length];
+
+    for (int i = 0; i < length; i++) {
+      int b = input.read();
+
+      if (b == -1) {
+        break;
+      }
+
+      data[i] = (byte) b;
+    }
+
+    readLine();
+    return new String(data, StandardCharsets.UTF_8);
   }
 }
 
