@@ -6,9 +6,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+class StoredValue {
+    String value;
+    long expiresAtMillis;
+
+    StoredValue(String value, long expiresAtMillis) {
+        this.value = value;
+        this.expiresAtMillis = expiresAtMillis;
+    }
+}
+
 class ConnectThread extends Thread {
     Socket clientSocket;
-    public static final Map<String, String> storage = new ConcurrentHashMap<>();
+    public static final Map<String, StoredValue> storage = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -38,18 +48,35 @@ class ConnectThread extends Thread {
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
                 }
                 else if (parts[0].equals("SET")) {
-                    storage.put(parts[1], parts[2]);
+                    long expiresAt = -1;
+
+                    if (parts.length >= 5) {
+                        long expiryTime = Long.parseLong(parts[4]);
+
+                        if (parts[3].equalsIgnoreCase("EX")) {
+                            expiresAt = System.currentTimeMillis() + expiryTime * 1000L;
+                        }
+                        else if (parts[3].equalsIgnoreCase("PX")) {
+                            expiresAt = System.currentTimeMillis() + expiryTime;
+                        }
+                    }
+
+                    storage.put(parts[1], new StoredValue(parts[2], expiresAt));
                     clientSocket.getOutputStream().write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
                 }
                 else if (parts[0].equals("GET")) {
-                    String value = storage.get(parts[1]);
+                    StoredValue sv = storage.get(parts[1]);
                     String resp;
 
-                    if (value == null) {
+                    if (sv == null) {
+                        resp = "$-1\r\n";
+                    }
+                    else if (sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
+                        storage.remove(parts[1], sv);
                         resp = "$-1\r\n";
                     }
                     else {
-                        resp = "$" + value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + value + "\r\n";
+                        resp = "$" + sv.value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + sv.value + "\r\n";
                     }
 
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
