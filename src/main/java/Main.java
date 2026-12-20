@@ -5,145 +5,142 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 class ConnectThread extends Thread {
-  Socket clientSocket;
+    Socket clientSocket;
 
-  public ConnectThread(Socket clientSocket) {
-    this.clientSocket = clientSocket;
-  }
-
-  public void run() {
-    try {
-      RespParser parser = new RespParser(clientSocket.getInputStream());
-      String[] parts;
-
-      while ((parts = parser.readCommand()) != null) {
-        if (parts.length == 0) {
-          continue;
-        }
-
-        if (parts[0].equals("PING")) {
-          clientSocket.getOutputStream().write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
-        }
-        else if (parts[0].equals("ECHO")) {
-          String arg = "";
-
-          if (parts.length > 1) {
-            arg = parts[1];
-          }
-
-          String resp = "$" + arg.getBytes(StandardCharsets.UTF_8).length + "\r\n" + arg + "\r\n";
-          clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
-        }
-      }
+    public ConnectThread(Socket clientSocket) {
+        this.clientSocket = clientSocket;
     }
-    catch (IOException e) {
-      System.out.println("IOException: " + e.getMessage());
-    }
-    finally {
-      try {
-        if (clientSocket != null) {
-          clientSocket.close();
+
+    public void run() {
+        try {
+            RespParser parser = new RespParser(clientSocket.getInputStream());
+            String[] parts;
+
+            while ((parts = parser.readCommand()) != null) {
+                if (parts.length == 0) {
+                    continue;
+                }
+
+                if (parts[0].equals("PING")) {
+                    clientSocket.getOutputStream().write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+                }
+                else if (parts[0].equals("ECHO")) {
+                    String arg = "";
+
+                    if (parts.length > 1) {
+                        arg = parts[1];
+                    }
+
+                    String resp = "$" + arg.getBytes(StandardCharsets.UTF_8).length + "\r\n" + arg + "\r\n";
+                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
+            }
         }
-      } catch (IOException e) {
-        System.out.println("IOException: " + e.getMessage());
-      }
+        catch (IOException e) {
+            System.out.println("IOException: " + e.getMessage());
+        }
+        finally {
+            try {
+                if (clientSocket != null) {
+                    clientSocket.close();
+                }
+            } catch (IOException e) {
+                System.out.println("IOException: " + e.getMessage());
+            }
+        }
     }
-  }
 }
 
 class RespParser {
-  private InputStream input;
+    private InputStream input;
 
-  RespParser(InputStream input) {
-    this.input = input;
-  }
-
-  String[] readCommand() throws IOException {
-    String firstLine = readLine();
-
-    if (firstLine == null) {
-      return null;
-    }
-    if (!firstLine.startsWith("*")) {
-      return null;
+    RespParser(InputStream input) {
+        this.input = input;
     }
 
-    String[] parts = new String[Integer.parseInt(firstLine.substring(1))];
+    String[] readCommand() throws IOException {
+        String firstLine = readLine();
 
-    for (int i = 0; i < parts.length; i++) {
-      String header = readLine();
+        if (firstLine == null) {
+            return null;
+        }
+        if (!firstLine.startsWith("*")) {
+            return null;
+        }
 
-      if (header == null) {
-        return null;
-      }
+        String[] parts = new String[Integer.parseInt(firstLine.substring(1))];
 
-      int length = Integer.parseInt(header.substring(1));
-      parts[i] = readBulk(length);
-    }
-    return parts;
-  }
+        for (int i = 0; i < parts.length; i++) {
+            String header = readLine();
 
-  private String readLine() throws IOException {
-    StringBuilder sb = new StringBuilder();
-    int b;
+            if (header == null) {
+                return null;
+            }
 
-    while((b = input.read()) != -1) {
-      if (b == '\n') {
-        break;
-      }
-      if (b != '\r') {
-        sb.append((char) b);
-      }
+            int length = Integer.parseInt(header.substring(1));
+            parts[i] = readBulk(length);
+        }
+        return parts;
     }
 
-    if (b == -1 && sb.isEmpty()) {
-      return null;
+    private String readLine() throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int b;
+
+        while((b = input.read()) != -1) {
+            if (b == '\n') {
+                break;
+            }
+            if (b != '\r') {
+                sb.append((char) b);
+            }
+        }
+
+        if (b == -1 && sb.isEmpty()) {
+            return null;
+        }
+        return sb.toString();
     }
-    return sb.toString();
-  }
 
-  private String readBulk(int length) throws IOException {
-    byte[] data = new byte[length];
+    private String readBulk(int length) throws IOException {
+        byte[] data = new byte[length];
 
-    for (int i = 0; i < length; i++) {
-      int b = input.read();
+        for (int i = 0; i < length; i++) {
+            int b = input.read();
 
-      if (b == -1) {
-        break;
-      }
+            if (b == -1) {
+                break;
+            }
 
-      data[i] = (byte) b;
+            data[i] = (byte) b;
+        }
+
+        readLine();
+        return new String(data, StandardCharsets.UTF_8);
     }
-
-    readLine();
-    return new String(data, StandardCharsets.UTF_8);
-  }
 }
 
 public class Main {
-  public static void main(String[] args){
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
-    System.out.println("Logs from your program will appear here!");
+    public static void main(String[] args) {
+        ServerSocket serverSocket;
+        Socket clientSocket;
+        int port = 6379;
 
-    ServerSocket serverSocket = null;
-    Socket clientSocket = null;
-    int port = 6379;
+        try {
+            serverSocket = new ServerSocket(port);
+            // Since the tester restarts your program quite often, setting SO_REUSEADDR
+            // ensures that we don't run into 'Address already in use' errors
+            serverSocket.setReuseAddress(true);
 
-    try {
-      serverSocket = new ServerSocket(port);
-      // Since the tester restarts your program quite often, setting SO_REUSEADDR
-      // ensures that we don't run into 'Address already in use' errors
-      serverSocket.setReuseAddress(true);
-
-      while (true) {
-        // Wait for connection from client.
-        // The returned socket is the client's TCP connection
-        clientSocket = serverSocket.accept();
-        new ConnectThread(clientSocket).start();
-      }
+            while (true) {
+                // Wait for connection from client.
+                // The returned socket is the client's TCP connection
+                clientSocket = serverSocket.accept();
+                new ConnectThread(clientSocket).start();
+            }
+        }
+        catch (IOException e) {
+            System.out.println("IOException: " + e.getMessage());
+        }
     }
-    catch (IOException e) {
-      System.out.println("IOException: " + e.getMessage());
-    }
-  }
 }
