@@ -3,6 +3,9 @@ import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,6 +22,8 @@ class StoredValue {
 class ConnectThread extends Thread {
     Socket clientSocket;
     public static final Map<String, StoredValue> storage = new ConcurrentHashMap<>();
+    // The same key can't be both string and list, cuz it's in separate maps
+    public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -80,6 +85,18 @@ class ConnectThread extends Thread {
                     }
 
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
+                else if (parts[0].equals("RPUSH")) {
+                    String key = parts[1];
+                    List<String> list = lists.get(key);
+
+                    if (list == null) {
+                        list = new ArrayList<>();
+                        lists.put(key, list);
+                    }
+
+                    list.addAll(Arrays.asList(parts).subList(2, parts.length));
+                    clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
                 }
             }
         }
