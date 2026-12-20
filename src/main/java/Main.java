@@ -3,9 +3,12 @@ import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 class ConnectThread extends Thread {
     Socket clientSocket;
+    public static final Map<String, String> storage = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -32,6 +35,23 @@ class ConnectThread extends Thread {
                     }
 
                     String resp = "$" + arg.getBytes(StandardCharsets.UTF_8).length + "\r\n" + arg + "\r\n";
+                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
+                else if (parts[0].equals("SET")) {
+                    storage.put(parts[1], parts[2]);
+                    clientSocket.getOutputStream().write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
+                }
+                else if (parts[0].equals("GET")) {
+                    String value = storage.get(parts[1]);
+                    String resp;
+
+                    if (value == null) {
+                        resp = "$-1\r\n";
+                    }
+                    else {
+                        resp = "$" + value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + value + "\r\n";
+                    }
+
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
                 }
             }
