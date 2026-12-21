@@ -139,6 +139,21 @@ class ConnectThread extends Thread {
 
                     clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("LPUSH")) {
+                    String key = parts[1];
+                    List<String> list = lists.get(key);
+
+                    if (list == null) {
+                        list = new ArrayList<>();
+                        lists.put(key, list);
+                    }
+
+                    for (int i = 2; i < parts.length; i++) {
+                        list.addFirst(parts[i]);
+                    }
+
+                    clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
+                }
             }
         }
         catch (IOException e) {
