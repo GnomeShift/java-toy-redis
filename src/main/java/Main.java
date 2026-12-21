@@ -98,6 +98,47 @@ class ConnectThread extends Thread {
                     list.addAll(Arrays.asList(parts).subList(2, parts.length));
                     clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("LRANGE")) {
+                    String key = parts[1];
+                    List<String> list = lists.get(key);
+                    List<String> selected;
+                    int from = Integer.parseInt(parts[2]);
+                    int to = Integer.parseInt(parts[3]);
+
+                    if (list == null) {
+                        selected = new ArrayList<>();
+                    }
+                    else {
+                        int size = list.size();
+
+                        if (from < 0) {
+                            from += size;
+                        }
+                        if (from < 0) {
+                            from = 0;
+                        }
+                        if (to < 0) {
+                            to += size;
+                        }
+                        if (to >= size) {
+                            to = size - 1;
+                        }
+
+                        if (from > to) {
+                            selected = new ArrayList<>();
+                        } else {
+                            selected = list.subList(from, to + 1);
+                        }
+                    }
+
+                    StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
+
+                    for (String element : selected) {
+                        sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                    }
+
+                    clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                }
             }
         }
         catch (IOException e) {
