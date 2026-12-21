@@ -173,13 +173,33 @@ class ConnectThread extends Thread {
                     List<String> list = lists.get(key);
                     String resp;
 
-                    if (list == null || list.isEmpty()) {
-                        resp = "$-1\r\n";
+                    if (parts.length >= 3) {
+                        int count = Integer.parseInt(parts[2]);
+
+                        if (list == null || list.isEmpty()) {
+                            resp = "*0\r\n";
+                        }
+                        else {
+                            int num = Math.min(count, list.size());
+                            StringBuilder sb = new StringBuilder("*" + num + "\r\n");
+
+                            for (int i = 0; i < num; i++) {
+                                String element = list.removeFirst();
+                                sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                            }
+
+                            resp = sb.toString();
+                        }
                     }
                     else {
-                        // In Redis, if the list becomes empty, the key is removed. But not now
-                        String element = list.removeFirst();
-                        resp = "$" + element.getBytes(StandardCharsets.UTF_8).length + "\r\n" + element + "\r\n";
+                        if (list == null || list.isEmpty()) {
+                            resp = "$-1\r\n";
+                        }
+                        else {
+                            // In Redis, if the list becomes empty, the key is removed. But not now
+                            String element = list.removeFirst();
+                            resp = "$" + element.getBytes(StandardCharsets.UTF_8).length + "\r\n" + element + "\r\n";
+                        }
                     }
 
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
