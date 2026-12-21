@@ -154,6 +154,20 @@ class ConnectThread extends Thread {
 
                     clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("LLEN")) {
+                    String key = parts[1];
+                    List<String> list = lists.get(key);
+                    int size;
+
+                    if (list == null) {
+                        size = 0;
+                    }
+                    else {
+                        size = list.size();
+                    }
+
+                    clientSocket.getOutputStream().write((":" + size + "\r\n").getBytes(StandardCharsets.UTF_8));
+                }
             }
         }
         catch (IOException e) {
