@@ -168,6 +168,22 @@ class ConnectThread extends Thread {
 
                     clientSocket.getOutputStream().write((":" + size + "\r\n").getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("LPOP")) {
+                    String key = parts[1];
+                    List<String> list = lists.get(key);
+                    String resp;
+
+                    if (list == null || list.isEmpty()) {
+                        resp = "$-1\r\n";
+                    }
+                    else {
+                        // In Redis, if the list becomes empty, the key is removed. But not now
+                        String element = list.removeFirst();
+                        resp = "$" + element.getBytes(StandardCharsets.UTF_8).length + "\r\n" + element + "\r\n";
+                    }
+
+                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
             }
         }
         catch (IOException e) {
