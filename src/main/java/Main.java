@@ -239,9 +239,12 @@ class ConnectThread extends Thread {
                         sb.append("*-1\r\n");
                     }
                     else {
+                        sb.append("*2\r\n");
                         sb.append("$").append(key.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(key).append("\r\n");
                         sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
                     }
+
+                    clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
             }
         }
