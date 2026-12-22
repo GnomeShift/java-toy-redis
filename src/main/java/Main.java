@@ -246,6 +246,24 @@ class ConnectThread extends Thread {
 
                     clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("TYPE")) {
+                    String key = parts[1];
+                    StoredValue sv = storage.get(key);
+                    String resp;
+
+                    if (sv == null) {
+                        resp = "+none\r\n";
+                    }
+                    else if (sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
+                        storage.remove(key, sv);
+                        resp = "+none\r\n";
+                    }
+                    else {
+                        resp = "+string\r\n";
+                    }
+
+                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
             }
         }
         catch (IOException e) {
