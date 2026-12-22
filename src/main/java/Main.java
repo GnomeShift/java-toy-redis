@@ -204,6 +204,45 @@ class ConnectThread extends Thread {
 
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
                 }
+                else if (parts[0].equals("BLPOP")) {
+                    String key = parts[1];
+                    String element = null;
+                    double timeoutSec = Double.parseDouble(parts[2]);
+                    long expiryTime = Long.MAX_VALUE;
+
+                    if (timeoutSec > 0) {
+                        expiryTime = System.currentTimeMillis() + (long) (timeoutSec * 1000);
+                    }
+
+                    while (element == null) {
+                        List<String> list = lists.get(key);
+
+                        if (list != null && !list.isEmpty()) {
+                            element = list.removeFirst();
+                        }
+                        else if (System.currentTimeMillis() >= expiryTime) {
+                            break;
+                        }
+                        else {
+                            try {
+                                Thread.sleep(10);
+                            }
+                            catch (InterruptedException e) {
+                                break;
+                            }
+                        }
+                    }
+
+                    StringBuilder sb = new StringBuilder();
+
+                    if (element == null) {
+                        sb.append("*-1\r\n");
+                    }
+                    else {
+                        sb.append("$").append(key.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(key).append("\r\n");
+                        sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                    }
+                }
             }
         }
         catch (IOException e) {
