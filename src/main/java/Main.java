@@ -19,11 +19,22 @@ class StoredValue {
     }
 }
 
+class Stream {
+    String id;
+    List<String> values;
+
+    Stream(String id, List<String> values) {
+        this.id = id;
+        this.values = values;
+    }
+}
+
 class ConnectThread extends Thread {
     Socket clientSocket;
     public static final Map<String, StoredValue> storage = new ConcurrentHashMap<>();
     // The same key can't be both string and list, cuz it's in separate maps
     public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
+    public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -249,19 +260,40 @@ class ConnectThread extends Thread {
                 else if (parts[0].equals("TYPE")) {
                     String key = parts[1];
                     StoredValue sv = storage.get(key);
+                    List<Stream> stream = streams.get(key);
                     String resp;
 
-                    if (sv == null) {
-                        resp = "+none\r\n";
-                    }
-                    else if (sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
+                    if (sv != null && sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
                         storage.remove(key, sv);
-                        resp = "+none\r\n";
+                        sv = null;
                     }
-                    else {
+                    if (sv != null) {
                         resp = "+string\r\n";
                     }
+                    else if (stream != null && !stream.isEmpty()) {
+                        resp = "+stream\r\n";
+                    }
+                    else {
+                        resp = "+none\r\n";
+                    }
 
+                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                }
+                else if (parts[0].equals("XADD")) {
+                    String key = parts[1];
+                    String id = parts[2];
+                    List<Stream> stream = streams.get(key);
+                    List<String> values = new ArrayList<>();
+
+                    if (stream == null) {
+                        stream = new ArrayList<>();
+                        streams.put(key, stream);
+                    }
+
+                    values.addAll(Arrays.asList(parts).subList(3, parts.length));
+
+                    stream.add(new Stream(id, values));
+                    String resp = "$" + id.getBytes(StandardCharsets.UTF_8).length + "\r\n" + id + "\r\n";
                     clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
                 }
             }
