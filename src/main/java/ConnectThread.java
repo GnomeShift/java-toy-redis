@@ -37,27 +37,6 @@ public class ConnectThread extends Thread {
         return list;
     }
 
-    public long[] parseStreamId(String id) {
-        String[] parts = id.split("-", -1);
-
-        if (parts.length != 2) {
-            return null;
-        }
-
-        try {
-            long ms = Long.parseLong(parts[0]);
-            long seq = Long.parseLong(parts[1]);
-
-            if (ms < 0 || seq < 0) {
-                return null;
-            }
-            return new long[]{ms, seq};
-        }
-        catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     private List<Stream> getOrCreateStream(String key) {
         List<Stream> stream = streams.get(key);
 
@@ -298,7 +277,7 @@ public class ConnectThread extends Thread {
                     String id = parts[2];
                     List<Stream> stream = streams.get(key);
                     List<String> values = new ArrayList<>();
-                    long[] parsedId = parseStreamId(id);
+                    long[] parsedId = StreamId.parse(id);
 
                     if (parsedId == null) {
                         sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
@@ -310,7 +289,7 @@ public class ConnectThread extends Thread {
                         boolean small = false;
 
                         if (stream != null && !stream.isEmpty()) {
-                            long[] lastId = parseStreamId(stream.getLast().id);
+                            long[] lastId = StreamId.parse(stream.getLast().id);
 
                             if (lastId != null && (parsedId[0] < lastId[0] || (parsedId[0] == lastId[0] && parsedId[1] <= lastId[1]))) {
                                 small = true;
