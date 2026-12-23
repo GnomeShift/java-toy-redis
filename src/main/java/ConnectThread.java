@@ -1,10 +1,7 @@
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class ConnectThread extends Thread {
@@ -38,6 +35,27 @@ public class ConnectThread extends Thread {
             lists.put(key, list);
         }
         return list;
+    }
+
+    public long[] parseStreamId(String id) {
+        String[] parts = id.split("-", -1);
+
+        if (parts.length != 2) {
+            return null;
+        }
+
+        try {
+            long ms = Long.parseLong(parts[0]);
+            long seq = Long.parseLong(parts[1]);
+
+            if (ms < 0 || seq < 0) {
+                return null;
+            }
+            return new long[]{ms, seq};
+        }
+        catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private List<Stream> getOrCreateStream(String key) {
@@ -278,13 +296,38 @@ public class ConnectThread extends Thread {
                 else if (parts[0].equals("XADD")) {
                     String key = parts[1];
                     String id = parts[2];
-                    List<Stream> stream = getOrCreateStream(key);
+                    List<Stream> stream = streams.get(key);
                     List<String> values = new ArrayList<>();
+                    long[] parsedId = parseStreamId(id);
 
-                    values.addAll(Arrays.asList(parts).subList(3, parts.length));
+                    if (parsedId == null) {
+                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+                    }
+                    else if (parsedId[0] == 0 && parsedId[1] == 0) {
+                        sendToClient("-ERR The ID specified in XADD must be greater than 0-0\r\n");
+                    }
+                    else {
+                        boolean small = false;
 
-                    stream.add(new Stream(id, values));
-                    sendToClient(buildBulkString(id));
+                        if (stream != null && !stream.isEmpty()) {
+                            long[] lastId = parseStreamId(stream.getLast().id);
+
+                            if (lastId != null && (parsedId[0] < lastId[0] || (parsedId[0] == lastId[0] && parsedId[1] <= lastId[1]))) {
+                                small = true;
+                            }
+                        }
+
+                        if (small) {
+                            sendToClient("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n");
+                        }
+                        else {
+                            stream = getOrCreateStream(key);
+                            values.addAll(Arrays.asList(parts).subList(3, parts.length));
+
+                            stream.add(new Stream(id, values));
+                            sendToClient(buildBulkString(id));
+                        }
+                    }
                 }
             }
         }
