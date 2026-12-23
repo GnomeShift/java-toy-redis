@@ -18,6 +18,38 @@ public class ConnectThread extends Thread {
         this.clientSocket = clientSocket;
     }
 
+    private void sendToClient(String response) throws IOException {
+        clientSocket.getOutputStream().write(response.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String buildBulkString(String s) {
+        return "$" + s.getBytes(StandardCharsets.UTF_8).length + "\r\n" + s + "\r\n";
+    }
+
+    private boolean isExpired(StoredValue sv) {
+        return sv != null && sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis;
+    }
+
+    private List<String> getOrCreateList(String key) {
+        List<String> list = lists.get(key);
+
+        if (list == null) {
+            list = new ArrayList<>();
+            lists.put(key, list);
+        }
+        return list;
+    }
+
+    private List<Stream> getOrCreateStream(String key) {
+        List<Stream> stream = streams.get(key);
+
+        if (stream == null) {
+            stream = new ArrayList<>();
+            streams.put(key, stream);
+        }
+        return stream;
+    }
+
     public void run() {
         try {
             RespParser parser = new RespParser(clientSocket.getInputStream());
@@ -29,7 +61,7 @@ public class ConnectThread extends Thread {
                 }
 
                 if (parts[0].equals("PING")) {
-                    clientSocket.getOutputStream().write("+PONG\r\n".getBytes(StandardCharsets.UTF_8));
+                    sendToClient("+PONG\r\n");
                 }
                 else if (parts[0].equals("ECHO")) {
                     String arg = "";
@@ -38,8 +70,7 @@ public class ConnectThread extends Thread {
                         arg = parts[1];
                     }
 
-                    String resp = "$" + arg.getBytes(StandardCharsets.UTF_8).length + "\r\n" + arg + "\r\n";
-                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                    sendToClient(buildBulkString(arg));
                 }
                 else if (parts[0].equals("SET")) {
                     long expiresAt = -1;
@@ -56,36 +87,28 @@ public class ConnectThread extends Thread {
                     }
 
                     storage.put(parts[1], new StoredValue(parts[2], expiresAt));
-                    clientSocket.getOutputStream().write("+OK\r\n".getBytes(StandardCharsets.UTF_8));
+                    sendToClient("+OK\r\n");
                 }
                 else if (parts[0].equals("GET")) {
                     StoredValue sv = storage.get(parts[1]);
-                    String resp;
 
-                    if (sv == null) {
-                        resp = "$-1\r\n";
-                    }
-                    else if (sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
-                        storage.remove(parts[1], sv);
-                        resp = "$-1\r\n";
+                    if (sv == null || isExpired(sv)) {
+                        if (sv != null) {
+                            storage.remove(parts[1], sv);
+                        }
+
+                        sendToClient("$-1\r\n");
                     }
                     else {
-                        resp = "$" + sv.value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + sv.value + "\r\n";
+                        sendToClient(buildBulkString(sv.value));
                     }
-
-                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
                 }
                 else if (parts[0].equals("RPUSH")) {
                     String key = parts[1];
-                    List<String> list = lists.get(key);
-
-                    if (list == null) {
-                        list = new ArrayList<>();
-                        lists.put(key, list);
-                    }
+                    List<String> list = getOrCreateList(key);
 
                     list.addAll(Arrays.asList(parts).subList(2, parts.length));
-                    clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    sendToClient(":" + list.size() + "\r\n");
                 }
                 else if (parts[0].equals("LRANGE")) {
                     String key = parts[1];
@@ -123,25 +146,20 @@ public class ConnectThread extends Thread {
                     StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
 
                     for (String element : selected) {
-                        sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                        sb.append(buildBulkString(element));
                     }
 
-                    clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                    sendToClient(sb.toString());
                 }
                 else if (parts[0].equals("LPUSH")) {
                     String key = parts[1];
-                    List<String> list = lists.get(key);
-
-                    if (list == null) {
-                        list = new ArrayList<>();
-                        lists.put(key, list);
-                    }
+                    List<String> list = getOrCreateList(key);
 
                     for (int i = 2; i < parts.length; i++) {
                         list.addFirst(parts[i]);
                     }
 
-                    clientSocket.getOutputStream().write((":" + list.size() + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    sendToClient(":" + list.size() + "\r\n");
                 }
                 else if (parts[0].equals("LLEN")) {
                     String key = parts[1];
@@ -155,7 +173,7 @@ public class ConnectThread extends Thread {
                         size = list.size();
                     }
 
-                    clientSocket.getOutputStream().write((":" + size + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    sendToClient(":" + size + "\r\n");
                 }
                 else if (parts[0].equals("LPOP")) {
                     String key = parts[1];
@@ -174,7 +192,7 @@ public class ConnectThread extends Thread {
 
                             for (int i = 0; i < num; i++) {
                                 String element = list.removeFirst();
-                                sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                                sb.append(buildBulkString(element));
                             }
 
                             resp = sb.toString();
@@ -187,11 +205,11 @@ public class ConnectThread extends Thread {
                         else {
                             // In Redis, if the list becomes empty, the key is removed. But not now
                             String element = list.removeFirst();
-                            resp = "$" + element.getBytes(StandardCharsets.UTF_8).length + "\r\n" + element + "\r\n";
+                            resp = buildBulkString(element);
                         }
                     }
 
-                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                    sendToClient(resp);
                 }
                 else if (parts[0].equals("BLPOP")) {
                     String key = parts[1];
@@ -229,11 +247,11 @@ public class ConnectThread extends Thread {
                     }
                     else {
                         sb.append("*2\r\n");
-                        sb.append("$").append(key.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(key).append("\r\n");
-                        sb.append("$").append(element.getBytes(StandardCharsets.UTF_8).length).append("\r\n").append(element).append("\r\n");
+                        sb.append(buildBulkString(key));
+                        sb.append(buildBulkString(element));
                     }
 
-                    clientSocket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                    sendToClient(sb.toString());
                 }
                 else if (parts[0].equals("TYPE")) {
                     String key = parts[1];
@@ -241,7 +259,7 @@ public class ConnectThread extends Thread {
                     List<Stream> stream = streams.get(key);
                     String resp;
 
-                    if (sv != null && sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis) {
+                    if (isExpired(sv)) {
                         storage.remove(key, sv);
                         sv = null;
                     }
@@ -255,24 +273,18 @@ public class ConnectThread extends Thread {
                         resp = "+none\r\n";
                     }
 
-                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                    sendToClient(resp);
                 }
                 else if (parts[0].equals("XADD")) {
                     String key = parts[1];
                     String id = parts[2];
-                    List<Stream> stream = streams.get(key);
+                    List<Stream> stream = getOrCreateStream(key);
                     List<String> values = new ArrayList<>();
-
-                    if (stream == null) {
-                        stream = new ArrayList<>();
-                        streams.put(key, stream);
-                    }
 
                     values.addAll(Arrays.asList(parts).subList(3, parts.length));
 
                     stream.add(new Stream(id, values));
-                    String resp = "$" + id.getBytes(StandardCharsets.UTF_8).length + "\r\n" + id + "\r\n";
-                    clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+                    sendToClient(buildBulkString(id));
                 }
             }
         }
