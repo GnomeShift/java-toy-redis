@@ -25,6 +25,18 @@ public class ConnectThread extends Thread {
         return "$" + s.getBytes(StandardCharsets.UTF_8).length + "\r\n" + s + "\r\n";
     }
 
+    private String buildStreamEntry(Stream entry) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("*2\r\n");
+        sb.append(buildBulkString(entry.id));
+        sb.append("*").append(entry.values.size()).append("\r\n");
+
+        for (String value : entry.values) {
+            sb.append(buildBulkString(value));
+        }
+        return sb.toString();
+    }
+
     private String buildXreadResponse(List<String> keys, List<StreamId> requestedIds) {
         int resultCount = 0;
         StringBuilder sb = new StringBuilder();
@@ -52,13 +64,7 @@ public class ConnectThread extends Thread {
                 sb.append("*").append(selected.size()).append("\r\n");
 
                 for (Stream entry : selected) {
-                    sb.append("*2\r\n");
-                    sb.append(buildBulkString(entry.id));
-                    sb.append("*").append(entry.values.size()).append("\r\n");
-
-                    for (String value : entry.values) {
-                        sb.append(buildBulkString(value));
-                    }
+                    sb.append(buildStreamEntry(entry));
                 }
             }
         }
@@ -415,13 +421,7 @@ public class ConnectThread extends Thread {
                         StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
 
                         for (Stream entry : selected) {
-                            sb.append("*2\r\n");
-                            sb.append(buildBulkString(entry.id));
-                            sb.append("*").append(entry.values.size()).append("\r\n");
-
-                            for (String value : entry.values) {
-                                sb.append(buildBulkString(value));
-                            }
+                            sb.append(buildStreamEntry(entry));
                         }
 
                         sendToClient(sb.toString());
