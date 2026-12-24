@@ -16,7 +16,6 @@ public class StreamId {
 
         try {
             long ms = Long.parseLong(parts[0]);
-            long seq = Long.parseLong(parts[1]);
 
             if (ms < 0 ) {
                 return null;
@@ -24,6 +23,9 @@ public class StreamId {
             if (parts[1].equals("*")) {
                 return new StreamId(ms, -1);
             }
+
+            long seq = Long.parseLong(parts[1]);
+
             if (seq < 0) {
                 return null;
             }
