@@ -277,23 +277,39 @@ public class ConnectThread extends Thread {
                     String id = parts[2];
                     List<Stream> stream = streams.get(key);
                     List<String> values = new ArrayList<>();
-                    long[] parsedId = StreamId.parse(id);
+                    StreamId parsedId = StreamId.parse(id);
 
                     if (parsedId == null) {
                         sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
                     }
-                    else if (parsedId[0] == 0 && parsedId[1] == 0) {
+                    else if (parsedId.sequence == 0 && parsedId.millis == 0) {
                         sendToClient("-ERR The ID specified in XADD must be greater than 0-0\r\n");
                     }
                     else {
                         boolean small = false;
+                        StreamId lastId = new StreamId(0, 0);
+                        StreamId resolvedId = null;
 
                         if (stream != null && !stream.isEmpty()) {
-                            long[] lastId = StreamId.parse(stream.getLast().id);
+                            StreamId lastParsed = StreamId.parse(stream.getLast().id);
 
-                            if (lastId != null && (parsedId[0] < lastId[0] || (parsedId[0] == lastId[0] && parsedId[1] <= lastId[1]))) {
+                            if (lastParsed != null) {
+                                lastId = lastParsed;
+                            }
+                        }
+
+                        if (parsedId.sequence == -1) {
+                            resolvedId = parsedId.withGeneratedSeq(lastId);
+
+                            if (resolvedId == null) {
                                 small = true;
                             }
+                        }
+                        else if (!parsedId.isGreater(lastId)) {
+                            small = true;
+                        }
+                        else {
+                            resolvedId = parsedId;
                         }
 
                         if (small) {
@@ -303,8 +319,8 @@ public class ConnectThread extends Thread {
                             stream = getOrCreateStream(key);
                             values.addAll(Arrays.asList(parts).subList(3, parts.length));
 
-                            stream.add(new Stream(id, values));
-                            sendToClient(buildBulkString(id));
+                            stream.add(new Stream(resolvedId.toString(), values));
+                            sendToClient(buildBulkString(resolvedId.toString()));
                         }
                     }
                 }
