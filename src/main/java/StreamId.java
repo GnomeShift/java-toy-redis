@@ -45,6 +45,14 @@ public class StreamId {
         return millis > streamId.millis || (millis == streamId.millis && sequence > streamId.sequence);
     }
 
+    boolean isGreaterOrEqual(StreamId streamId) {
+        return millis > streamId.millis || (millis == streamId.millis && sequence >= streamId.sequence);
+    }
+
+    boolean isSmallerOrEqual(StreamId streamId) {
+        return millis < streamId.millis || (millis == streamId.millis && sequence <= streamId.sequence);
+    }
+
     StreamId withGeneratedSeq(StreamId last) {
         if (sequence != -1) {
             return this;
@@ -63,6 +71,35 @@ public class StreamId {
 
         long seq = (millis == last.millis) ? last.sequence + 1 : 0;
         return new StreamId(millis, seq);
+    }
+
+    public static StreamId parseRange(String text, boolean isEnd) {
+        if (text.equals("-")) {
+            return new StreamId(0, 0);
+        }
+        if (text.equals("+")) {
+            return new StreamId(Long.MAX_VALUE, Long.MAX_VALUE);
+        }
+        if (!text.contains("-")) {
+            try {
+                long ms = Long.parseLong(text);
+
+                if (ms < 0) {
+                    return null;
+                }
+                return new StreamId(ms, isEnd ? Long.MAX_VALUE : 0);
+            }
+            catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        StreamId parsed = StreamId.parse(text);
+
+        if (parsed == null || parsed.sequence == -1) {
+            return null;
+        }
+        return parsed;
     }
 
     public String toString() {

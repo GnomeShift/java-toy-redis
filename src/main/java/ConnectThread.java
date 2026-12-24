@@ -346,6 +346,43 @@ public class ConnectThread extends Thread {
                         }
                     }
                 }
+                else if (parts[0].equals("XRANGE")) {
+                    String key = parts[1];
+                    StreamId start = StreamId.parseRange(parts[2], false);
+                    StreamId end = StreamId.parseRange(parts[3], true);
+
+                    if (start == null || end == null) {
+                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+                    }
+                    else {
+                        List<Stream> stream = streams.get(key);
+                        List<Stream> selected = new ArrayList<>();
+
+                        if (stream != null) {
+                            for (Stream entry : stream) {
+                                StreamId entryId = StreamId.parse(entry.id);
+
+                                if (entryId != null && entryId.isGreaterOrEqual(start) && entryId.isSmallerOrEqual(end)) {
+                                    selected.add(entry);
+                                }
+                            }
+                        }
+
+                        StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
+
+                        for (Stream entry : selected) {
+                            sb.append("*2\r\n");
+                            sb.append(buildBulkString(entry.id));
+                            sb.append("*").append(entry.values.size()).append("\r\n");
+
+                            for (String value : entry.values) {
+                                sb.append(buildBulkString(value));
+                            }
+                        }
+
+                        sendToClient(sb.toString());
+                    }
+                }
             }
         }
         catch (IOException e) {
