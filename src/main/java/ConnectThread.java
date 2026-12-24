@@ -25,6 +25,50 @@ public class ConnectThread extends Thread {
         return "$" + s.getBytes(StandardCharsets.UTF_8).length + "\r\n" + s + "\r\n";
     }
 
+    private String buildXreadResponse(List<String> keys, List<StreamId> requestedIds) {
+        int resultCount = 0;
+        StringBuilder sb = new StringBuilder();
+
+        for (int i = 0; i < keys.size(); i++) {
+            String key = keys.get(i);
+            StreamId id = requestedIds.get(i);
+            List<Stream> stream = streams.get(key);
+            List<Stream> selected = new ArrayList<>();
+
+            if (stream != null) {
+                for (Stream entry : stream) {
+                    StreamId entryId = StreamId.parse(entry.id);
+
+                    if (entryId != null && entryId.isGreater(id)) {
+                        selected.add(entry);
+                    }
+                }
+            }
+
+            if (!selected.isEmpty()) {
+                resultCount++;
+                sb.append("*2\r\n");
+                sb.append(buildBulkString(key));
+                sb.append("*").append(selected.size()).append("\r\n");
+
+                for (Stream entry : selected) {
+                    sb.append("*2\r\n");
+                    sb.append(buildBulkString(entry.id));
+                    sb.append("*").append(entry.values.size()).append("\r\n");
+
+                    for (String value : entry.values) {
+                        sb.append(buildBulkString(value));
+                    }
+                }
+            }
+        }
+
+        if (resultCount == 0) {
+            return null;
+        }
+        return "*" + resultCount + "\r\n" + sb;
+    }
+
     private boolean isExpired(StoredValue sv) {
         return sv != null && sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis;
     }
@@ -384,12 +428,30 @@ public class ConnectThread extends Thread {
                     }
                 }
                 else if (parts[0].equals("XREAD")) {
-                    int count = (parts.length - 2) / 2;
                     List<StreamId> requested = new ArrayList<>();
+                    List<String> keys = new ArrayList<>();
                     boolean isValid = true;
+                    int streamIndex = 1;
+                    boolean blocking = false;
+                    long end = Long.MAX_VALUE;
+
+                    if (parts[1].equalsIgnoreCase("BLOCK")) {
+                        blocking = true;
+                        long timeout = Long.parseLong(parts[2]);
+
+                        if (timeout > 0) {
+                            end = System.currentTimeMillis() + timeout;
+                        }
+
+                        streamIndex = 3;
+                    }
+
+                    int firstKeyIndex = streamIndex + 1;
+                    int count = (parts.length - firstKeyIndex) / 2;
 
                     for (int i = 0; i < count; i++) {
-                        StreamId requestedId = StreamId.parseXreadId(parts[2 + count + i]);
+                        StreamId requestedId = StreamId.parseXreadId(parts[firstKeyIndex + count + i]);
+                        keys.add(parts[firstKeyIndex + i]);
 
                         if (requestedId == null) {
                            isValid = false;
@@ -403,49 +465,29 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
                     }
                     else {
-                        int resultCount = 0;
-                        StringBuilder sb = new StringBuilder();
+                        String resp;
 
-                        for (int i = 0; i < count; i++) {
-                            String key = parts[2 + i];
-                            StreamId requestedId = requested.get(i);
-                            List<Stream> stream = streams.get(key);
-                            List<Stream> selected = new ArrayList<>();
+                        while (true) {
+                            resp = buildXreadResponse(keys, requested);
 
-                            if (stream != null) {
-                                for (Stream entry : stream) {
-                                    StreamId entryId = StreamId.parse(entry.id);
-
-                                    if (entryId != null && entryId.isGreater(requestedId)) {
-                                        selected.add(entry);
-                                    }
-                                }
+                            if (resp != null) {
+                                break;
+                            }
+                            if (!blocking || System.currentTimeMillis() >= end) {
+                                resp = "*-1\r\n";
+                                break;
                             }
 
-                            if (!selected.isEmpty()) {
-                                resultCount++;
-                                sb.append("*2\r\n");
-                                sb.append(buildBulkString(key));
-                                sb.append("*").append(selected.size()).append("\r\n");
-
-                                for (Stream entry : selected) {
-                                    sb.append("*2\r\n");
-                                    sb.append(buildBulkString(entry.id));
-                                    sb.append("*").append(entry.values.size()).append("\r\n");
-
-                                    for (String value : entry.values) {
-                                        sb.append(buildBulkString(value));
-                                    }
-                                }
+                            try {
+                                Thread.sleep(10);
+                            }
+                            catch (InterruptedException e) {
+                                resp = "*-1\r\n";
+                                break;
                             }
                         }
 
-                        if (resultCount == 0) {
-                            sendToClient("*-1\r\n");
-                        }
-                        else {
-                            sendToClient("*" + resultCount + "\r\n" + sb);
-                        }
+                        sendToClient(resp);
                     }
                 }
             }
