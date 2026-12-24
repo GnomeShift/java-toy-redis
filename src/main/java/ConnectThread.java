@@ -384,47 +384,67 @@ public class ConnectThread extends Thread {
                     }
                 }
                 else if (parts[0].equals("XREAD")) {
-                    String key = parts[2];
-                    StreamId requestedId = StreamId.parseXreadId(parts[3]);
+                    int count = (parts.length - 2) / 2;
+                    List<StreamId> requested = new ArrayList<>();
+                    boolean isValid = true;
 
-                    if (requestedId == null) {
+                    for (int i = 0; i < count; i++) {
+                        StreamId requestedId = StreamId.parseXreadId(parts[2 + count + i]);
+
+                        if (requestedId == null) {
+                           isValid = false;
+                        }
+                        else {
+                            requested.add(requestedId);
+                        }
+                    }
+
+                    if (!isValid) {
                         sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
                     }
                     else {
-                        List<Stream> stream = streams.get(key);
-                        List<Stream> selected = new ArrayList<>();
+                        int resultCount = 0;
+                        StringBuilder sb = new StringBuilder();
 
-                        if (stream != null) {
-                            for (Stream entry : stream) {
-                                StreamId entryId = StreamId.parse(entry.id);
+                        for (int i = 0; i < count; i++) {
+                            String key = parts[2 + i];
+                            StreamId requestedId = requested.get(i);
+                            List<Stream> stream = streams.get(key);
+                            List<Stream> selected = new ArrayList<>();
 
-                                if (entryId != null && entryId.isGreater(requestedId)) {
-                                    selected.add(entry);
+                            if (stream != null) {
+                                for (Stream entry : stream) {
+                                    StreamId entryId = StreamId.parse(entry.id);
+
+                                    if (entryId != null && entryId.isGreater(requestedId)) {
+                                        selected.add(entry);
+                                    }
+                                }
+                            }
+
+                            if (!selected.isEmpty()) {
+                                resultCount++;
+                                sb.append("*2\r\n");
+                                sb.append(buildBulkString(key));
+                                sb.append("*").append(selected.size()).append("\r\n");
+
+                                for (Stream entry : selected) {
+                                    sb.append("*2\r\n");
+                                    sb.append(buildBulkString(entry.id));
+                                    sb.append("*").append(entry.values.size()).append("\r\n");
+
+                                    for (String value : entry.values) {
+                                        sb.append(buildBulkString(value));
+                                    }
                                 }
                             }
                         }
 
-                        if (selected.isEmpty()) {
+                        if (resultCount == 0) {
                             sendToClient("*-1\r\n");
                         }
                         else {
-                            StringBuilder sb = new StringBuilder();
-                            sb.append("*1\r\n");
-                            sb.append("*2\r\n");
-                            sb.append(buildBulkString(key));
-                            sb.append("*").append(selected.size()).append("\r\n");
-
-                            for (Stream entry : selected) {
-                                sb.append("*2\r\n");
-                                sb.append(buildBulkString(entry.id));
-                                sb.append("*").append(entry.values.size()).append("\r\n");
-
-                                for (String value : entry.values) {
-                                    sb.append(buildBulkString(value));
-                                }
-                            }
-
-                            sendToClient(sb.toString());
+                            sendToClient("*" + resultCount + "\r\n" + sb);
                         }
                     }
                 }
