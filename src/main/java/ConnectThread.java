@@ -10,6 +10,8 @@ public class ConnectThread extends Thread {
     // The same key can't be both string and list, cuz it's in separate maps
     public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
+    // Anti-client race condition
+    private static final Object listsLock = new Object();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -102,41 +104,49 @@ public class ConnectThread extends Thread {
                 }
                 else if (parts[0].equals("RPUSH")) {
                     String key = parts[1];
-                    List<String> list = getOrCreateList(key);
+                    int size;
 
-                    list.addAll(Arrays.asList(parts).subList(2, parts.length));
-                    sendToClient(":" + list.size() + "\r\n");
+                    synchronized (listsLock) {
+                        List<String> list = getOrCreateList(key);
+                        list.addAll(Arrays.asList(parts).subList(2, parts.length));
+                        size = list.size();
+                    }
+
+                    sendToClient(":" + size + "\r\n");
                 }
                 else if (parts[0].equals("LRANGE")) {
                     String key = parts[1];
-                    List<String> list = lists.get(key);
                     List<String> selected;
                     int from = Integer.parseInt(parts[2]);
                     int to = Integer.parseInt(parts[3]);
 
-                    if (list == null) {
-                        selected = new ArrayList<>();
-                    }
-                    else {
-                        int size = list.size();
+                    synchronized (listsLock) {
+                        List<String> list = lists.get(key);
 
-                        if (from < 0) {
-                            from += size;
-                        }
-                        if (from < 0) {
-                            from = 0;
-                        }
-                        if (to < 0) {
-                            to += size;
-                        }
-                        if (to >= size) {
-                            to = size - 1;
-                        }
-
-                        if (from > to) {
+                        if (list == null) {
                             selected = new ArrayList<>();
-                        } else {
-                            selected = list.subList(from, to + 1);
+                        }
+                        else {
+                            int size = list.size();
+
+                            if (from < 0) {
+                                from += size;
+                            }
+                            if (from < 0) {
+                                from = 0;
+                            }
+                            if (to < 0) {
+                                to += size;
+                            }
+                            if (to >= size) {
+                                to = size - 1;
+                            }
+
+                            if (from > to) {
+                                selected = new ArrayList<>();
+                            } else {
+                                selected = list.subList(from, to + 1);
+                            }
                         }
                     }
 
@@ -150,59 +160,68 @@ public class ConnectThread extends Thread {
                 }
                 else if (parts[0].equals("LPUSH")) {
                     String key = parts[1];
-                    List<String> list = getOrCreateList(key);
+                    int size;
 
-                    for (int i = 2; i < parts.length; i++) {
-                        list.addFirst(parts[i]);
+                    synchronized (listsLock) {
+                        List<String> list = getOrCreateList(key);
+
+                        for (int i = 2; i < parts.length; i++) {
+                            list.addFirst(parts[i]);
+                        }
+
+                        size = list.size();
                     }
 
-                    sendToClient(":" + list.size() + "\r\n");
+                    sendToClient(":" + size + "\r\n");
                 }
                 else if (parts[0].equals("LLEN")) {
                     String key = parts[1];
-                    List<String> list = lists.get(key);
-                    int size;
+                    int size = 0;
 
-                    if (list == null) {
-                        size = 0;
-                    }
-                    else {
-                        size = list.size();
+                    synchronized (listsLock) {
+                        List<String> list = lists.get(key);
+
+                        if (list != null) {
+                            size = list.size();
+                        }
                     }
 
                     sendToClient(":" + size + "\r\n");
                 }
                 else if (parts[0].equals("LPOP")) {
                     String key = parts[1];
-                    List<String> list = lists.get(key);
                     String resp;
 
-                    if (parts.length >= 3) {
-                        int count = Integer.parseInt(parts[2]);
+                    synchronized (listsLock) {
+                        List<String> list = lists.get(key);
 
-                        if (list == null || list.isEmpty()) {
-                            resp = "*0\r\n";
-                        }
-                        else {
-                            int num = Math.min(count, list.size());
-                            StringBuilder sb = new StringBuilder("*" + num + "\r\n");
+                        if (parts.length >= 3) {
+                            int count = Integer.parseInt(parts[2]);
 
-                            for (int i = 0; i < num; i++) {
-                                String element = list.removeFirst();
-                                sb.append(buildBulkString(element));
+                            if (list == null || list.isEmpty()) {
+                                resp = "*0\r\n";
                             }
+                            else {
+                                int num = Math.min(count, list.size());
+                                StringBuilder sb = new StringBuilder("*" + num + "\r\n");
 
-                            resp = sb.toString();
-                        }
-                    }
-                    else {
-                        if (list == null || list.isEmpty()) {
-                            resp = "$-1\r\n";
+                                for (int i = 0; i < num; i++) {
+                                    String element = list.removeFirst();
+                                    sb.append(buildBulkString(element));
+                                }
+
+                                resp = sb.toString();
+                            }
                         }
                         else {
-                            // In Redis, if the list becomes empty, the key is removed. But not now
-                            String element = list.removeFirst();
-                            resp = buildBulkString(element);
+                            if (list == null || list.isEmpty()) {
+                                resp = "$-1\r\n";
+                            }
+                            else {
+                                // In Redis, if the list becomes empty, the key is removed. But not now
+                                String element = list.removeFirst();
+                                resp = buildBulkString(element);
+                            }
                         }
                     }
 
@@ -219,12 +238,15 @@ public class ConnectThread extends Thread {
                     }
 
                     while (element == null) {
-                        List<String> list = lists.get(key);
+                        synchronized (listsLock) {
+                            List<String> list = lists.get(key);
 
-                        if (list != null && !list.isEmpty()) {
-                            element = list.removeFirst();
+                            if (list != null && !list.isEmpty()) {
+                                element = list.removeFirst();
+                            }
                         }
-                        else if (System.currentTimeMillis() >= expiryTime) {
+
+                        if (System.currentTimeMillis() >= expiryTime) {
                             break;
                         }
                         else {
