@@ -383,6 +383,51 @@ public class ConnectThread extends Thread {
                         sendToClient(sb.toString());
                     }
                 }
+                else if (parts[0].equals("XREAD")) {
+                    String key = parts[2];
+                    StreamId requestedId = StreamId.parseXreadId(parts[3]);
+
+                    if (requestedId == null) {
+                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+                    }
+                    else {
+                        List<Stream> stream = streams.get(key);
+                        List<Stream> selected = new ArrayList<>();
+
+                        if (stream != null) {
+                            for (Stream entry : stream) {
+                                StreamId entryId = StreamId.parse(entry.id);
+
+                                if (entryId != null && entryId.isGreater(requestedId)) {
+                                    selected.add(entry);
+                                }
+                            }
+                        }
+
+                        if (selected.isEmpty()) {
+                            sendToClient("*-1\r\n");
+                        }
+                        else {
+                            StringBuilder sb = new StringBuilder();
+                            sb.append("*1\r\n");
+                            sb.append("*2\r\n");
+                            sb.append(buildBulkString(key));
+                            sb.append("*").append(selected.size()).append("\r\n");
+
+                            for (Stream entry : selected) {
+                                sb.append("*2\r\n");
+                                sb.append(buildBulkString(entry.id));
+                                sb.append("*").append(entry.values.size()).append("\r\n");
+
+                                for (String value : entry.values) {
+                                    sb.append(buildBulkString(value));
+                                }
+                            }
+
+                            sendToClient(sb.toString());
+                        }
+                    }
+                }
             }
         }
         catch (IOException e) {

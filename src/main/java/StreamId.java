@@ -102,6 +102,29 @@ public class StreamId {
         return parsed;
     }
 
+    public static StreamId parseXreadId(String id) {
+        if (!id.contains("-")) {
+            try {
+                long ms = Long.parseLong(id);
+
+                if (ms < 0) {
+                    return null;
+                }
+                return new StreamId(ms, 0);
+            }
+            catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        StreamId parsed = StreamId.parse(id);
+
+        if (parsed == null || parsed.sequence == -1) {
+            return null;
+        }
+        return parsed;
+    }
+
     public String toString() {
         return millis + "-" + sequence;
     }
