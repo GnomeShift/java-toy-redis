@@ -8,6 +8,11 @@ public class StreamId {
     }
 
     public static StreamId parse(String id) {
+        // Internal auto-generate marker
+        if (id.equals("*")) {
+            return new StreamId(-1, -1);
+        }
+
         String[] parts = id.split("-", -1);
 
         if (parts.length != 2) {
@@ -43,6 +48,14 @@ public class StreamId {
     StreamId withGeneratedSeq(StreamId last) {
         if (sequence != -1) {
             return this;
+        }
+        if (millis == -1) {
+            long now = System.currentTimeMillis();
+
+            if (now > last.millis) {
+                return new StreamId(now, 0);
+            }
+            return new StreamId(last.millis, last.sequence + 1);
         }
         if (millis < last.millis) {
             return null;
