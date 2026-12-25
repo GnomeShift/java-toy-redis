@@ -12,6 +12,7 @@ public class ConnectThread extends Thread {
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
     // Anti-client race condition
     private static final Object listsLock = new Object();
+    private  static final Object streamsLock = new Object();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -44,16 +45,14 @@ public class ConnectThread extends Thread {
         for (int i = 0; i < keys.size(); i++) {
             String key = keys.get(i);
             StreamId id = requestedIds.get(i);
-            List<Stream> stream = streams.get(key);
+            List<Stream> stream = snapshotStream(key);
             List<Stream> selected = new ArrayList<>();
 
-            if (stream != null) {
-                for (Stream entry : stream) {
-                    StreamId entryId = StreamId.parse(entry.id);
+            for (Stream entry : stream) {
+                StreamId entryId = StreamId.parse(entry.id);
 
-                    if (entryId != null && entryId.isGreater(id)) {
-                        selected.add(entry);
-                    }
+                if (entryId != null && entryId.isGreater(id)) {
+                    selected.add(entry);
                 }
             }
 
@@ -97,6 +96,17 @@ public class ConnectThread extends Thread {
             streams.put(key, stream);
         }
         return stream;
+    }
+
+    private List<Stream> snapshotStream(String key) {
+        synchronized (streamsLock) {
+            List<Stream> stream = streams.get(key);
+
+            if (stream == null) {
+                return new ArrayList<>();
+            }
+            return new ArrayList<>(stream);
+        }
     }
 
     public void run() {
@@ -194,8 +204,9 @@ public class ConnectThread extends Thread {
 
                             if (from > to) {
                                 selected = new ArrayList<>();
-                            } else {
-                                selected = list.subList(from, to + 1);
+                            }
+                            else {
+                                selected = new ArrayList<>(list.subList(from, to + 1));
                             }
                         }
                     }
@@ -325,7 +336,7 @@ public class ConnectThread extends Thread {
                 else if (parts[0].equals("TYPE")) {
                     String key = parts[1];
                     StoredValue sv = storage.get(key);
-                    List<Stream> stream = streams.get(key);
+                    List<Stream> stream = snapshotStream(key);
                     String resp;
 
                     if (isExpired(sv)) {
@@ -335,7 +346,7 @@ public class ConnectThread extends Thread {
                     if (sv != null) {
                         resp = "+string\r\n";
                     }
-                    else if (stream != null && !stream.isEmpty()) {
+                    else if (!stream.isEmpty()) {
                         resp = "+stream\r\n";
                     }
                     else {
@@ -347,7 +358,6 @@ public class ConnectThread extends Thread {
                 else if (parts[0].equals("XADD")) {
                     String key = parts[1];
                     String id = parts[2];
-                    List<Stream> stream = streams.get(key);
                     List<String> values = new ArrayList<>();
                     StreamId parsedId = StreamId.parse(id);
 
@@ -358,42 +368,49 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR The ID specified in XADD must be greater than 0-0\r\n");
                     }
                     else {
-                        boolean small = false;
-                        StreamId lastId = new StreamId(0, 0);
-                        StreamId resolvedId = null;
+                        String resp;
 
-                        if (stream != null && !stream.isEmpty()) {
-                            StreamId lastParsed = StreamId.parse(stream.getLast().id);
+                        synchronized (streamsLock) {
+                            List<Stream> realStream = streams.get(key);
+                            boolean small = false;
+                            StreamId lastId = new StreamId(0, 0);
+                            StreamId resolvedId = null;
 
-                            if (lastParsed != null) {
-                                lastId = lastParsed;
+                            if (realStream != null && !realStream.isEmpty()) {
+                                StreamId lastParsed = StreamId.parse(realStream.getLast().id);
+
+                                if (lastParsed != null) {
+                                    lastId = lastParsed;
+                                }
                             }
-                        }
 
-                        if (parsedId.sequence == -1) {
-                            resolvedId = parsedId.withGeneratedSeq(lastId);
+                            if (parsedId.sequence == -1) {
+                                resolvedId = parsedId.withGeneratedSeq(lastId);
 
-                            if (resolvedId == null) {
+                                if (resolvedId == null) {
+                                    small = true;
+                                }
+                            }
+                            else if (!parsedId.isGreater(lastId)) {
                                 small = true;
                             }
-                        }
-                        else if (!parsedId.isGreater(lastId)) {
-                            small = true;
-                        }
-                        else {
-                            resolvedId = parsedId;
+                            else {
+                                resolvedId = parsedId;
+                            }
+
+                            if (small) {
+                                resp = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                            }
+                            else {
+                                List<Stream> stream = getOrCreateStream(key);
+                                values.addAll(Arrays.asList(parts).subList(3, parts.length));
+
+                                stream.add(new Stream(resolvedId.toString(), values));
+                                resp = buildBulkString(resolvedId.toString());
+                            }
                         }
 
-                        if (small) {
-                            sendToClient("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n");
-                        }
-                        else {
-                            stream = getOrCreateStream(key);
-                            values.addAll(Arrays.asList(parts).subList(3, parts.length));
-
-                            stream.add(new Stream(resolvedId.toString(), values));
-                            sendToClient(buildBulkString(resolvedId.toString()));
-                        }
+                        sendToClient(resp);
                     }
                 }
                 else if (parts[0].equals("XRANGE")) {
@@ -405,16 +422,14 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
                     }
                     else {
-                        List<Stream> stream = streams.get(key);
+                        List<Stream> stream = snapshotStream(key);
                         List<Stream> selected = new ArrayList<>();
 
-                        if (stream != null) {
-                            for (Stream entry : stream) {
-                                StreamId entryId = StreamId.parse(entry.id);
+                        for (Stream entry : stream) {
+                            StreamId entryId = StreamId.parse(entry.id);
 
-                                if (entryId != null && entryId.isGreaterOrEqual(start) && entryId.isSmallerOrEqual(end)) {
-                                    selected.add(entry);
-                                }
+                            if (entryId != null && entryId.isGreaterOrEqual(start) && entryId.isSmallerOrEqual(end)) {
+                                selected.add(entry);
                             }
                         }
 
