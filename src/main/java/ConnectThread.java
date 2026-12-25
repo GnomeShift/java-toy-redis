@@ -465,11 +465,27 @@ public class ConnectThread extends Thread {
                     int count = (parts.length - firstKeyIndex) / 2;
 
                     for (int i = 0; i < count; i++) {
-                        StreamId requestedId = StreamId.parseXreadId(parts[firstKeyIndex + count + i]);
+                        StreamId requestedId;
+                        String key = parts[firstKeyIndex + i];
+                        String id = parts[firstKeyIndex + count + i];
                         keys.add(parts[firstKeyIndex + i]);
 
+                        if (id.equals("$")) {
+                           List<Stream> stream = getOrCreateStream(key);
+
+                           if (stream.isEmpty()) {
+                               requestedId = new StreamId(0, 0);
+                           }
+                           else {
+                               requestedId = StreamId.parse(stream.getLast().id);
+                           }
+                        }
+                        else {
+                            requestedId = StreamId.parseXreadId(id);
+                        }
+
                         if (requestedId == null) {
-                           isValid = false;
+                            isValid = false;
                         }
                         else {
                             requested.add(requestedId);
