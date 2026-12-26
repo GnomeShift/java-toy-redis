@@ -549,6 +549,10 @@ public class ConnectThread extends Thread {
                     if (!inTransaction) {
                         sendToClient("-ERR EXEC without MULTI\r\n");
                     }
+                    else {
+                        inTransaction = false;
+                        sendToClient("*0\r\n");
+                    }
                 }
             }
         }
