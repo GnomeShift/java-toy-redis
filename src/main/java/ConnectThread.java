@@ -567,8 +567,17 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR EXEC without MULTI\r\n");
                     }
                     else {
+                        buffer = new StringBuilder();
+
+                        for (String[] command : transactions) {
+                            exec(command);
+                        }
+
+                        String resp = "*" + transactions.size() + "\r\n" + buffer;
+                        buffer = null;
+                        transactions.clear();
                         inTransaction = false;
-                        sendToClient("*0\r\n");
+                        sendToClient(resp);
                     }
                 }
                 else {
