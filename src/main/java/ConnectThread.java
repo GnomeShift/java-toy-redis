@@ -521,6 +521,25 @@ public class ConnectThread extends Thread {
                         sendToClient(resp);
                     }
                 }
+                else if (parts[0].equals("INCR")) {
+                    String key = parts[1];
+                    StoredValue sv = storage.get(key);
+
+                    if (sv == null) {
+                        storage.put(key, new StoredValue("1", -1));
+                        sendToClient(":-1\r\n");
+                    }
+                    else {
+                        try {
+                            long value = Long.parseLong(sv.value) + 1;
+                            sv.value = Long.toString(value);
+                            sendToClient(":" + value + "\r\n");
+                        }
+                        catch (NumberFormatException e) {
+                            sendToClient("-ERR value is not integer or out of range\r\n");
+                        }
+                    }
+                }
             }
         }
         catch (IOException e) {
