@@ -118,6 +118,430 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private void exec(String[] parts) throws IOException {
+        if (parts[0].equals("PING")) {
+            sendToClient("+PONG\r\n");
+        }
+        else if (parts[0].equals("ECHO")) {
+            String arg = "";
+
+            if (parts.length > 1) {
+                arg = parts[1];
+            }
+
+            sendToClient(buildBulkString(arg));
+        }
+        else if (parts[0].equals("SET")) {
+            long expiresAt = -1;
+
+            if (parts.length >= 5) {
+                long expiryTime = Long.parseLong(parts[4]);
+
+                if (parts[3].equalsIgnoreCase("EX")) {
+                    expiresAt = System.currentTimeMillis() + expiryTime * 1000L;
+                }
+                else if (parts[3].equalsIgnoreCase("PX")) {
+                    expiresAt = System.currentTimeMillis() + expiryTime;
+                }
+            }
+
+            storage.put(parts[1], new StoredValue(parts[2], expiresAt));
+            sendToClient("+OK\r\n");
+        }
+        else if (parts[0].equals("GET")) {
+            StoredValue sv = storage.get(parts[1]);
+
+            if (sv == null || isExpired(sv)) {
+                if (sv != null) {
+                    storage.remove(parts[1], sv);
+                }
+
+                sendToClient("$-1\r\n");
+            }
+            else {
+                sendToClient(buildBulkString(sv.value));
+            }
+        }
+        else if (parts[0].equals("RPUSH")) {
+            String key = parts[1];
+            int size;
+
+            synchronized (listsLock) {
+                List<String> list = getOrCreateList(key);
+                list.addAll(Arrays.asList(parts).subList(2, parts.length));
+                size = list.size();
+            }
+
+            sendToClient(":" + size + "\r\n");
+        }
+        else if (parts[0].equals("LRANGE")) {
+            String key = parts[1];
+            List<String> selected;
+            int from = Integer.parseInt(parts[2]);
+            int to = Integer.parseInt(parts[3]);
+
+            synchronized (listsLock) {
+                List<String> list = lists.get(key);
+
+                if (list == null) {
+                    selected = new ArrayList<>();
+                }
+                else {
+                    int size = list.size();
+
+                    if (from < 0) {
+                        from += size;
+                    }
+                    if (from < 0) {
+                        from = 0;
+                    }
+                    if (to < 0) {
+                        to += size;
+                    }
+                    if (to >= size) {
+                        to = size - 1;
+                    }
+
+                    if (from > to) {
+                        selected = new ArrayList<>();
+                    }
+                    else {
+                        selected = new ArrayList<>(list.subList(from, to + 1));
+                    }
+                }
+            }
+
+            StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
+
+            for (String element : selected) {
+                sb.append(buildBulkString(element));
+            }
+
+            sendToClient(sb.toString());
+        }
+        else if (parts[0].equals("LPUSH")) {
+            String key = parts[1];
+            int size;
+
+            synchronized (listsLock) {
+                List<String> list = getOrCreateList(key);
+
+                for (int i = 2; i < parts.length; i++) {
+                    list.addFirst(parts[i]);
+                }
+
+                size = list.size();
+            }
+
+            sendToClient(":" + size + "\r\n");
+        }
+        else if (parts[0].equals("LLEN")) {
+            String key = parts[1];
+            int size = 0;
+
+            synchronized (listsLock) {
+                List<String> list = lists.get(key);
+
+                if (list != null) {
+                    size = list.size();
+                }
+            }
+
+            sendToClient(":" + size + "\r\n");
+        }
+        else if (parts[0].equals("LPOP")) {
+            String key = parts[1];
+            String resp;
+
+            synchronized (listsLock) {
+                List<String> list = lists.get(key);
+
+                if (parts.length >= 3) {
+                    int count = Integer.parseInt(parts[2]);
+
+                    if (list == null || list.isEmpty()) {
+                        resp = "*0\r\n";
+                    }
+                    else {
+                        int num = Math.min(count, list.size());
+                        StringBuilder sb = new StringBuilder("*" + num + "\r\n");
+
+                        for (int i = 0; i < num; i++) {
+                            String element = list.removeFirst();
+                            sb.append(buildBulkString(element));
+                        }
+
+                        resp = sb.toString();
+                    }
+                }
+                else {
+                    if (list == null || list.isEmpty()) {
+                        resp = "$-1\r\n";
+                    }
+                    else {
+                        // In Redis, if the list becomes empty, the key is removed. But not now
+                        String element = list.removeFirst();
+                        resp = buildBulkString(element);
+                    }
+                }
+            }
+
+            sendToClient(resp);
+        }
+        else if (parts[0].equals("BLPOP")) {
+            String key = parts[1];
+            String element = null;
+            double timeoutSec = Double.parseDouble(parts[2]);
+            long expiryTime = Long.MAX_VALUE;
+
+            if (timeoutSec > 0) {
+                expiryTime = System.currentTimeMillis() + (long) (timeoutSec * 1000);
+            }
+
+            while (element == null) {
+                synchronized (listsLock) {
+                    List<String> list = lists.get(key);
+
+                    if (list != null && !list.isEmpty()) {
+                        element = list.removeFirst();
+                    }
+                }
+
+                if (System.currentTimeMillis() >= expiryTime) {
+                    break;
+                }
+                else {
+                    try {
+                        Thread.sleep(10);
+                    }
+                    catch (InterruptedException e) {
+                        break;
+                    }
+                }
+            }
+
+            StringBuilder sb = new StringBuilder();
+
+            if (element == null) {
+                sb.append("*-1\r\n");
+            }
+            else {
+                sb.append("*2\r\n");
+                sb.append(buildBulkString(key));
+                sb.append(buildBulkString(element));
+            }
+
+            sendToClient(sb.toString());
+        }
+        else if (parts[0].equals("TYPE")) {
+            String key = parts[1];
+            StoredValue sv = storage.get(key);
+            List<Stream> stream = snapshotStream(key);
+            String resp;
+
+            if (isExpired(sv)) {
+                storage.remove(key, sv);
+                sv = null;
+            }
+            if (sv != null) {
+                resp = "+string\r\n";
+            }
+            else if (!stream.isEmpty()) {
+                resp = "+stream\r\n";
+            }
+            else {
+                resp = "+none\r\n";
+            }
+
+            sendToClient(resp);
+        }
+        else if (parts[0].equals("XADD")) {
+            String key = parts[1];
+            String id = parts[2];
+            List<String> values = new ArrayList<>();
+            StreamId parsedId = StreamId.parse(id);
+
+            if (parsedId == null) {
+                sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+            }
+            else if (parsedId.sequence == 0 && parsedId.millis == 0) {
+                sendToClient("-ERR The ID specified in XADD must be greater than 0-0\r\n");
+            }
+            else {
+                String resp;
+
+                synchronized (streamsLock) {
+                    List<Stream> realStream = streams.get(key);
+                    boolean small = false;
+                    StreamId lastId = new StreamId(0, 0);
+                    StreamId resolvedId = null;
+
+                    if (realStream != null && !realStream.isEmpty()) {
+                        StreamId lastParsed = StreamId.parse(realStream.getLast().id);
+
+                        if (lastParsed != null) {
+                            lastId = lastParsed;
+                        }
+                    }
+
+                    if (parsedId.sequence == -1) {
+                        resolvedId = parsedId.withGeneratedSeq(lastId);
+
+                        if (resolvedId == null) {
+                            small = true;
+                        }
+                    }
+                    else if (!parsedId.isGreater(lastId)) {
+                        small = true;
+                    }
+                    else {
+                        resolvedId = parsedId;
+                    }
+
+                    if (small) {
+                        resp = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+                    }
+                    else {
+                        List<Stream> stream = getOrCreateStream(key);
+                        values.addAll(Arrays.asList(parts).subList(3, parts.length));
+
+                        stream.add(new Stream(resolvedId.toString(), values));
+                        resp = buildBulkString(resolvedId.toString());
+                    }
+                }
+
+                sendToClient(resp);
+            }
+        }
+        else if (parts[0].equals("XRANGE")) {
+            String key = parts[1];
+            StreamId start = StreamId.parseRange(parts[2], false);
+            StreamId end = StreamId.parseRange(parts[3], true);
+
+            if (start == null || end == null) {
+                sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+            }
+            else {
+                List<Stream> stream = snapshotStream(key);
+                List<Stream> selected = new ArrayList<>();
+
+                for (Stream entry : stream) {
+                    StreamId entryId = StreamId.parse(entry.id);
+
+                    if (entryId != null && entryId.isGreaterOrEqual(start) && entryId.isSmallerOrEqual(end)) {
+                        selected.add(entry);
+                    }
+                }
+
+                StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
+
+                for (Stream entry : selected) {
+                    sb.append(buildStreamEntry(entry));
+                }
+
+                sendToClient(sb.toString());
+            }
+        }
+        else if (parts[0].equals("XREAD")) {
+            List<StreamId> requested = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
+            boolean isValid = true;
+            int streamIndex = 1;
+            boolean blocking = false;
+            long end = Long.MAX_VALUE;
+
+            if (parts[1].equalsIgnoreCase("BLOCK")) {
+                blocking = true;
+                long timeout = Long.parseLong(parts[2]);
+
+                if (timeout > 0) {
+                    end = System.currentTimeMillis() + timeout;
+                }
+
+                streamIndex = 3;
+            }
+
+            int firstKeyIndex = streamIndex + 1;
+            int count = (parts.length - firstKeyIndex) / 2;
+
+            for (int i = 0; i < count; i++) {
+                StreamId requestedId;
+                String key = parts[firstKeyIndex + i];
+                String id = parts[firstKeyIndex + count + i];
+                keys.add(parts[firstKeyIndex + i]);
+
+                if (id.equals("$")) {
+                    List<Stream> stream = getOrCreateStream(key);
+
+                    if (stream.isEmpty()) {
+                        requestedId = new StreamId(0, 0);
+                    }
+                    else {
+                        requestedId = StreamId.parse(stream.getLast().id);
+                    }
+                }
+                else {
+                    requestedId = StreamId.parseXreadId(id);
+                }
+
+                if (requestedId == null) {
+                    isValid = false;
+                }
+                else {
+                    requested.add(requestedId);
+                }
+            }
+
+            if (!isValid) {
+                sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
+            }
+            else {
+                String resp;
+
+                while (true) {
+                    resp = buildXreadResponse(keys, requested);
+
+                    if (resp != null) {
+                        break;
+                    }
+                    if (!blocking || System.currentTimeMillis() >= end) {
+                        resp = "*-1\r\n";
+                        break;
+                    }
+
+                    try {
+                        Thread.sleep(10);
+                    }
+                    catch (InterruptedException e) {
+                        resp = "*-1\r\n";
+                        break;
+                    }
+                }
+
+                sendToClient(resp);
+            }
+        }
+        else if (parts[0].equals("INCR")) {
+            String key = parts[1];
+            StoredValue sv = storage.get(key);
+
+            if (sv == null) {
+                storage.put(key, new StoredValue("1", -1));
+                sendToClient(":1\r\n");
+            }
+            else {
+                try {
+                    long value = Long.parseLong(sv.value) + 1;
+                    sv.value = Long.toString(value);
+                    sendToClient(":" + value + "\r\n");
+                }
+                catch (NumberFormatException e) {
+                    sendToClient("-ERR value is not an integer or out of range\r\n");
+                }
+            }
+        }
+    }
+
     public void run() {
         try {
             RespParser parser = new RespParser(clientSocket.getInputStream());
@@ -133,428 +557,7 @@ public class ConnectThread extends Thread {
                     sendToClient("+QUEUED\r\n");
                     continue;
                 }
-                if (parts[0].equals("PING")) {
-                    sendToClient("+PONG\r\n");
-                }
-                else if (parts[0].equals("ECHO")) {
-                    String arg = "";
-
-                    if (parts.length > 1) {
-                        arg = parts[1];
-                    }
-
-                    sendToClient(buildBulkString(arg));
-                }
-                else if (parts[0].equals("SET")) {
-                    long expiresAt = -1;
-
-                    if (parts.length >= 5) {
-                        long expiryTime = Long.parseLong(parts[4]);
-
-                        if (parts[3].equalsIgnoreCase("EX")) {
-                            expiresAt = System.currentTimeMillis() + expiryTime * 1000L;
-                        }
-                        else if (parts[3].equalsIgnoreCase("PX")) {
-                            expiresAt = System.currentTimeMillis() + expiryTime;
-                        }
-                    }
-
-                    storage.put(parts[1], new StoredValue(parts[2], expiresAt));
-                    sendToClient("+OK\r\n");
-                }
-                else if (parts[0].equals("GET")) {
-                    StoredValue sv = storage.get(parts[1]);
-
-                    if (sv == null || isExpired(sv)) {
-                        if (sv != null) {
-                            storage.remove(parts[1], sv);
-                        }
-
-                        sendToClient("$-1\r\n");
-                    }
-                    else {
-                        sendToClient(buildBulkString(sv.value));
-                    }
-                }
-                else if (parts[0].equals("RPUSH")) {
-                    String key = parts[1];
-                    int size;
-
-                    synchronized (listsLock) {
-                        List<String> list = getOrCreateList(key);
-                        list.addAll(Arrays.asList(parts).subList(2, parts.length));
-                        size = list.size();
-                    }
-
-                    sendToClient(":" + size + "\r\n");
-                }
-                else if (parts[0].equals("LRANGE")) {
-                    String key = parts[1];
-                    List<String> selected;
-                    int from = Integer.parseInt(parts[2]);
-                    int to = Integer.parseInt(parts[3]);
-
-                    synchronized (listsLock) {
-                        List<String> list = lists.get(key);
-
-                        if (list == null) {
-                            selected = new ArrayList<>();
-                        }
-                        else {
-                            int size = list.size();
-
-                            if (from < 0) {
-                                from += size;
-                            }
-                            if (from < 0) {
-                                from = 0;
-                            }
-                            if (to < 0) {
-                                to += size;
-                            }
-                            if (to >= size) {
-                                to = size - 1;
-                            }
-
-                            if (from > to) {
-                                selected = new ArrayList<>();
-                            }
-                            else {
-                                selected = new ArrayList<>(list.subList(from, to + 1));
-                            }
-                        }
-                    }
-
-                    StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
-
-                    for (String element : selected) {
-                        sb.append(buildBulkString(element));
-                    }
-
-                    sendToClient(sb.toString());
-                }
-                else if (parts[0].equals("LPUSH")) {
-                    String key = parts[1];
-                    int size;
-
-                    synchronized (listsLock) {
-                        List<String> list = getOrCreateList(key);
-
-                        for (int i = 2; i < parts.length; i++) {
-                            list.addFirst(parts[i]);
-                        }
-
-                        size = list.size();
-                    }
-
-                    sendToClient(":" + size + "\r\n");
-                }
-                else if (parts[0].equals("LLEN")) {
-                    String key = parts[1];
-                    int size = 0;
-
-                    synchronized (listsLock) {
-                        List<String> list = lists.get(key);
-
-                        if (list != null) {
-                            size = list.size();
-                        }
-                    }
-
-                    sendToClient(":" + size + "\r\n");
-                }
-                else if (parts[0].equals("LPOP")) {
-                    String key = parts[1];
-                    String resp;
-
-                    synchronized (listsLock) {
-                        List<String> list = lists.get(key);
-
-                        if (parts.length >= 3) {
-                            int count = Integer.parseInt(parts[2]);
-
-                            if (list == null || list.isEmpty()) {
-                                resp = "*0\r\n";
-                            }
-                            else {
-                                int num = Math.min(count, list.size());
-                                StringBuilder sb = new StringBuilder("*" + num + "\r\n");
-
-                                for (int i = 0; i < num; i++) {
-                                    String element = list.removeFirst();
-                                    sb.append(buildBulkString(element));
-                                }
-
-                                resp = sb.toString();
-                            }
-                        }
-                        else {
-                            if (list == null || list.isEmpty()) {
-                                resp = "$-1\r\n";
-                            }
-                            else {
-                                // In Redis, if the list becomes empty, the key is removed. But not now
-                                String element = list.removeFirst();
-                                resp = buildBulkString(element);
-                            }
-                        }
-                    }
-
-                    sendToClient(resp);
-                }
-                else if (parts[0].equals("BLPOP")) {
-                    String key = parts[1];
-                    String element = null;
-                    double timeoutSec = Double.parseDouble(parts[2]);
-                    long expiryTime = Long.MAX_VALUE;
-
-                    if (timeoutSec > 0) {
-                        expiryTime = System.currentTimeMillis() + (long) (timeoutSec * 1000);
-                    }
-
-                    while (element == null) {
-                        synchronized (listsLock) {
-                            List<String> list = lists.get(key);
-
-                            if (list != null && !list.isEmpty()) {
-                                element = list.removeFirst();
-                            }
-                        }
-
-                        if (System.currentTimeMillis() >= expiryTime) {
-                            break;
-                        }
-                        else {
-                            try {
-                                Thread.sleep(10);
-                            }
-                            catch (InterruptedException e) {
-                                break;
-                            }
-                        }
-                    }
-
-                    StringBuilder sb = new StringBuilder();
-
-                    if (element == null) {
-                        sb.append("*-1\r\n");
-                    }
-                    else {
-                        sb.append("*2\r\n");
-                        sb.append(buildBulkString(key));
-                        sb.append(buildBulkString(element));
-                    }
-
-                    sendToClient(sb.toString());
-                }
-                else if (parts[0].equals("TYPE")) {
-                    String key = parts[1];
-                    StoredValue sv = storage.get(key);
-                    List<Stream> stream = snapshotStream(key);
-                    String resp;
-
-                    if (isExpired(sv)) {
-                        storage.remove(key, sv);
-                        sv = null;
-                    }
-                    if (sv != null) {
-                        resp = "+string\r\n";
-                    }
-                    else if (!stream.isEmpty()) {
-                        resp = "+stream\r\n";
-                    }
-                    else {
-                        resp = "+none\r\n";
-                    }
-
-                    sendToClient(resp);
-                }
-                else if (parts[0].equals("XADD")) {
-                    String key = parts[1];
-                    String id = parts[2];
-                    List<String> values = new ArrayList<>();
-                    StreamId parsedId = StreamId.parse(id);
-
-                    if (parsedId == null) {
-                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
-                    }
-                    else if (parsedId.sequence == 0 && parsedId.millis == 0) {
-                        sendToClient("-ERR The ID specified in XADD must be greater than 0-0\r\n");
-                    }
-                    else {
-                        String resp;
-
-                        synchronized (streamsLock) {
-                            List<Stream> realStream = streams.get(key);
-                            boolean small = false;
-                            StreamId lastId = new StreamId(0, 0);
-                            StreamId resolvedId = null;
-
-                            if (realStream != null && !realStream.isEmpty()) {
-                                StreamId lastParsed = StreamId.parse(realStream.getLast().id);
-
-                                if (lastParsed != null) {
-                                    lastId = lastParsed;
-                                }
-                            }
-
-                            if (parsedId.sequence == -1) {
-                                resolvedId = parsedId.withGeneratedSeq(lastId);
-
-                                if (resolvedId == null) {
-                                    small = true;
-                                }
-                            }
-                            else if (!parsedId.isGreater(lastId)) {
-                                small = true;
-                            }
-                            else {
-                                resolvedId = parsedId;
-                            }
-
-                            if (small) {
-                                resp = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
-                            }
-                            else {
-                                List<Stream> stream = getOrCreateStream(key);
-                                values.addAll(Arrays.asList(parts).subList(3, parts.length));
-
-                                stream.add(new Stream(resolvedId.toString(), values));
-                                resp = buildBulkString(resolvedId.toString());
-                            }
-                        }
-
-                        sendToClient(resp);
-                    }
-                }
-                else if (parts[0].equals("XRANGE")) {
-                    String key = parts[1];
-                    StreamId start = StreamId.parseRange(parts[2], false);
-                    StreamId end = StreamId.parseRange(parts[3], true);
-
-                    if (start == null || end == null) {
-                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
-                    }
-                    else {
-                        List<Stream> stream = snapshotStream(key);
-                        List<Stream> selected = new ArrayList<>();
-
-                        for (Stream entry : stream) {
-                            StreamId entryId = StreamId.parse(entry.id);
-
-                            if (entryId != null && entryId.isGreaterOrEqual(start) && entryId.isSmallerOrEqual(end)) {
-                                selected.add(entry);
-                            }
-                        }
-
-                        StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
-
-                        for (Stream entry : selected) {
-                            sb.append(buildStreamEntry(entry));
-                        }
-
-                        sendToClient(sb.toString());
-                    }
-                }
-                else if (parts[0].equals("XREAD")) {
-                    List<StreamId> requested = new ArrayList<>();
-                    List<String> keys = new ArrayList<>();
-                    boolean isValid = true;
-                    int streamIndex = 1;
-                    boolean blocking = false;
-                    long end = Long.MAX_VALUE;
-
-                    if (parts[1].equalsIgnoreCase("BLOCK")) {
-                        blocking = true;
-                        long timeout = Long.parseLong(parts[2]);
-
-                        if (timeout > 0) {
-                            end = System.currentTimeMillis() + timeout;
-                        }
-
-                        streamIndex = 3;
-                    }
-
-                    int firstKeyIndex = streamIndex + 1;
-                    int count = (parts.length - firstKeyIndex) / 2;
-
-                    for (int i = 0; i < count; i++) {
-                        StreamId requestedId;
-                        String key = parts[firstKeyIndex + i];
-                        String id = parts[firstKeyIndex + count + i];
-                        keys.add(parts[firstKeyIndex + i]);
-
-                        if (id.equals("$")) {
-                           List<Stream> stream = getOrCreateStream(key);
-
-                           if (stream.isEmpty()) {
-                               requestedId = new StreamId(0, 0);
-                           }
-                           else {
-                               requestedId = StreamId.parse(stream.getLast().id);
-                           }
-                        }
-                        else {
-                            requestedId = StreamId.parseXreadId(id);
-                        }
-
-                        if (requestedId == null) {
-                            isValid = false;
-                        }
-                        else {
-                            requested.add(requestedId);
-                        }
-                    }
-
-                    if (!isValid) {
-                        sendToClient("-ERR Invalid stream ID specified as stream command argument\r\n");
-                    }
-                    else {
-                        String resp;
-
-                        while (true) {
-                            resp = buildXreadResponse(keys, requested);
-
-                            if (resp != null) {
-                                break;
-                            }
-                            if (!blocking || System.currentTimeMillis() >= end) {
-                                resp = "*-1\r\n";
-                                break;
-                            }
-
-                            try {
-                                Thread.sleep(10);
-                            }
-                            catch (InterruptedException e) {
-                                resp = "*-1\r\n";
-                                break;
-                            }
-                        }
-
-                        sendToClient(resp);
-                    }
-                }
-                else if (parts[0].equals("INCR")) {
-                    String key = parts[1];
-                    StoredValue sv = storage.get(key);
-
-                    if (sv == null) {
-                        storage.put(key, new StoredValue("1", -1));
-                        sendToClient(":1\r\n");
-                    }
-                    else {
-                        try {
-                            long value = Long.parseLong(sv.value) + 1;
-                            sv.value = Long.toString(value);
-                            sendToClient(":" + value + "\r\n");
-                        }
-                        catch (NumberFormatException e) {
-                            sendToClient("-ERR value is not an integer or out of range\r\n");
-                        }
-                    }
-                }
-                else if (parts[0].equals("MULTI")) {
+                if (parts[0].equals("MULTI")) {
                     inTransaction = true;
                     transactions.clear();
                     sendToClient("+OK\r\n");
@@ -567,6 +570,9 @@ public class ConnectThread extends Thread {
                         inTransaction = false;
                         sendToClient("*0\r\n");
                     }
+                }
+                else {
+                    exec(parts);
                 }
             }
         }
