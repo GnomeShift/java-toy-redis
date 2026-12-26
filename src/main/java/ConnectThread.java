@@ -552,7 +552,7 @@ public class ConnectThread extends Thread {
                     continue;
                 }
 
-                if (inTransaction && !parts[0].equals("EXEC")) {
+                if (inTransaction && !parts[0].equals("EXEC") && !parts[0].equals("DISCARD")) {
                     transactions.add(parts);
                     sendToClient("+QUEUED\r\n");
                     continue;
@@ -578,6 +578,16 @@ public class ConnectThread extends Thread {
                         transactions.clear();
                         inTransaction = false;
                         sendToClient(resp);
+                    }
+                }
+                else if (parts[0].equals("DISCARD")) {
+                    if (!inTransaction) {
+                        sendToClient("-ERR DISCARD without MULTI\r\n");
+                    }
+                    else {
+                        transactions.clear();
+                        inTransaction = false;
+                        sendToClient("+OK\r\n");
                     }
                 }
                 else {
