@@ -527,7 +527,7 @@ public class ConnectThread extends Thread {
 
                     if (sv == null) {
                         storage.put(key, new StoredValue("1", -1));
-                        sendToClient(":-1\r\n");
+                        sendToClient(":1\r\n");
                     }
                     else {
                         try {
