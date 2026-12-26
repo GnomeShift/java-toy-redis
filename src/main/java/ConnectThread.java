@@ -11,6 +11,7 @@ public class ConnectThread extends Thread {
     public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
     private boolean inTransaction = false;
+    public final List<String[]> transactions = new ArrayList<>();
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
@@ -120,6 +121,11 @@ public class ConnectThread extends Thread {
                     continue;
                 }
 
+                if (inTransaction && !parts[0].equals("EXEC")) {
+                    transactions.add(parts);
+                    sendToClient("+QUEUED\r\n");
+                    continue;
+                }
                 if (parts[0].equals("PING")) {
                     sendToClient("+PONG\r\n");
                 }
@@ -543,6 +549,7 @@ public class ConnectThread extends Thread {
                 }
                 else if (parts[0].equals("MULTI")) {
                     inTransaction = true;
+                    transactions.clear();
                     sendToClient("+OK\r\n");
                 }
                 else if (parts[0].equals("EXEC")) {
