@@ -12,6 +12,8 @@ public class ConnectThread extends Thread {
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
     private boolean inTransaction = false;
     public final List<String[]> transactions = new ArrayList<>();
+    // Write to a socket by default
+    public StringBuilder buffer = null;
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
@@ -21,6 +23,11 @@ public class ConnectThread extends Thread {
     }
 
     private void sendToClient(String response) throws IOException {
+        if (buffer != null) {
+            buffer.append(response);
+            return;
+        }
+
         clientSocket.getOutputStream().write(response.getBytes(StandardCharsets.UTF_8));
     }
 
