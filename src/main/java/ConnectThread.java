@@ -14,6 +14,7 @@ public class ConnectThread extends Thread {
     public final List<String[]> transactions = new ArrayList<>();
     // Write to a socket by default
     public StringBuilder buffer = null;
+    public static final Set<String> watchKeys = new HashSet<>();
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
@@ -589,6 +590,10 @@ public class ConnectThread extends Thread {
                         inTransaction = false;
                         sendToClient("+OK\r\n");
                     }
+                }
+                else if (parts[0].equals("WATCH")) {
+                    watchKeys.add(parts[1]);
+                    sendToClient("+OK\r\n");
                 }
                 else {
                     exec(parts);
