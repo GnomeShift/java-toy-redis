@@ -536,7 +536,7 @@ public class ConnectThread extends Thread {
                             sendToClient(":" + value + "\r\n");
                         }
                         catch (NumberFormatException e) {
-                            sendToClient("-ERR value is not integer or out of range\r\n");
+                            sendToClient("-ERR value is not an integer or out of range\r\n");
                         }
                     }
                 }
