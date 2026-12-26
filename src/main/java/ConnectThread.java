@@ -10,6 +10,7 @@ public class ConnectThread extends Thread {
     // The same key can't be both string and list, cuz it's in separate maps
     public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
+    private boolean inTransaction = false;
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
@@ -539,6 +540,10 @@ public class ConnectThread extends Thread {
                             sendToClient("-ERR value is not an integer or out of range\r\n");
                         }
                     }
+                }
+                else if (parts[0].equals("MULTI")) {
+                    inTransaction = true;
+                    sendToClient("+OK\r\n");
                 }
             }
         }
