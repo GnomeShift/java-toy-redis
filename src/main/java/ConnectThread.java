@@ -545,6 +545,11 @@ public class ConnectThread extends Thread {
                     inTransaction = true;
                     sendToClient("+OK\r\n");
                 }
+                else if (parts[0].equals("EXEC")) {
+                    if (!inTransaction) {
+                        sendToClient("-ERR EXEC without MULTI\r\n");
+                    }
+                }
             }
         }
         catch (IOException e) {
