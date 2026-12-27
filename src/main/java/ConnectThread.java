@@ -123,7 +123,7 @@ public class ConnectThread extends Thread {
 
     private static void markKeyModified(String key, ConnectThread source) {
         for (ConnectThread connection : connections) {
-            if (connection != null && connection.watchKeys.contains(key)) {
+            if (connection != source && connection.watchKeys.contains(key)) {
                 connection.watchClean = false;
             }
         }
