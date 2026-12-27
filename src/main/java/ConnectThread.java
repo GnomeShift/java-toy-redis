@@ -20,6 +20,7 @@ public class ConnectThread extends Thread {
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
+    public static boolean isReplica = false;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -553,7 +554,7 @@ public class ConnectThread extends Thread {
             }
         }
         else if (parts[0].equals("INFO")) {
-            sendToClient(buildBulkString("role:master"));
+            sendToClient(buildBulkString(isReplica ? "role:slave" : "role:master"));
         }
     }
 

@@ -12,6 +12,9 @@ public class Main {
             if (args[i].equals("--port") && i + 1 < args.length) {
                 port = Integer.parseInt(args[1 + i]);
             }
+            if (args[i].equals("--replicaof") && i + 1 < args.length) {
+                ConnectThread.isReplica = true;
+            }
         }
 
         try {
