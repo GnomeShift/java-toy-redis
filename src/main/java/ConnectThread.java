@@ -643,6 +643,9 @@ public class ConnectThread extends Thread {
                 else if (parts[0].equals("REPLCONF")) {
                     sendToClient("+OK\r\n");
                 }
+                else if (parts[0].equals("PSYNC")) {
+                    sendToClient("+FULLRESYNC " + masterReplId + " " + masterReplOffset + "\r\n");
+                }
                 else {
                     exec(parts);
                 }
