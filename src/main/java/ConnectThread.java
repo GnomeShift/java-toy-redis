@@ -610,6 +610,8 @@ public class ConnectThread extends Thread {
                     }
                     else {
                         transactions.clear();
+                        watchKeys.clear();
+                        watchClean = true;
                         inTransaction = false;
                         sendToClient("+OK\r\n");
                     }
