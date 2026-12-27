@@ -645,6 +645,9 @@ public class ConnectThread extends Thread {
                 }
                 else if (parts[0].equals("PSYNC")) {
                     sendToClient("+FULLRESYNC " + masterReplId + " " + masterReplOffset + "\r\n");
+                    byte[] rdb = Base64.getDecoder().decode("UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
+                    clientSocket.getOutputStream().write(("$" + rdb.length + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    clientSocket.getOutputStream().write(rdb);
                 }
                 else {
                     exec(parts);
