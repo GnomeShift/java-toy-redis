@@ -21,6 +21,8 @@ public class ConnectThread extends Thread {
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
     public static boolean isReplica = false;
+    public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
+    public static final long masterReplOffset = 0;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -554,7 +556,9 @@ public class ConnectThread extends Thread {
             }
         }
         else if (parts[0].equals("INFO")) {
-            sendToClient(buildBulkString(isReplica ? "role:slave" : "role:master"));
+            String role = isReplica ? "role:slave" : "role:master";
+            String info = role + "\r\nmaster_replid:" + masterReplId + "\r\nmaster_repl_offset:" + masterReplOffset;
+            sendToClient(buildBulkString(info));
         }
     }
 
