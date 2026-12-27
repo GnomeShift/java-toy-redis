@@ -159,16 +159,21 @@ public class ConnectThread extends Thread {
 
     public void processMasterCmd(RespParser parser) throws IOException {
         String[] parts;
+        int offset = 0;
 
         while ((parts = parser.readCommand()) != null) {
+            int cmdLength = encodeCmd(parts).getBytes(StandardCharsets.UTF_8).length;
+
             if (parts[0].equals("REPLCONF") && parts.length >= 2 && parts[1].equals("GETACK")) {
-                String resp = encodeCmd(new String[]{"REPLCONF", "ACK", "0"});
+                String resp = encodeCmd(new String[]{"REPLCONF", "ACK", Long.toString(offset)});
                 clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
             }
             else {
                 buffer = new StringBuilder();
                 exec(parts);
             }
+
+            offset += cmdLength;
         }
     }
 
