@@ -27,6 +27,8 @@ public class ConnectThread extends Thread {
     public static int masterPort;
     public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
     public static volatile long masterReplOffset = 0;
+    public static String dir = "";
+    public static String dbFileName = "";
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -658,6 +660,18 @@ public class ConnectThread extends Thread {
             }
 
             sendToClient(":" + count + "\r\n");
+        }
+        else if (parts[0].equals("CONFIG")) {
+            String value = "";
+
+            if (parts[2].equals("dir")) {
+                value = dir;
+            }
+            else if (parts[2].equals("dbfilename")) {
+                value = dbFileName;
+            }
+
+            sendToClient("*2\r\n" + buildBulkString(parts[2]) + buildBulkString(value));
         }
     }
 

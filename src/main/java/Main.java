@@ -31,6 +31,12 @@ public class Main {
                 ConnectThread.masterHost = masterArgs[0];
                 ConnectThread.masterPort = Integer.parseInt(masterArgs[1]);
             }
+            if (args[i].equals("--dir") && i + 1 < args.length) {
+                ConnectThread.dir = args[1 + i];
+            }
+            if (args[i].equals("--dbfilename") && i + 1 < args.length) {
+                ConnectThread.dbFileName = args[1 + i];
+            }
         }
 
         try {
