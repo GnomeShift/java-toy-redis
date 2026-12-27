@@ -619,7 +619,7 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR WATCH inside MULTI is not allowed\r\n");
                     }
                     else {
-                        watchKeys.add(parts[1]);
+                        watchKeys.addAll(Arrays.asList(parts).subList(1, parts.length));
                         sendToClient("+OK\r\n");
                     }
                 }
