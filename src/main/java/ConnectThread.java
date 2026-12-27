@@ -21,6 +21,7 @@ public class ConnectThread extends Thread {
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
     public static boolean isReplica = false;
+    public static final List<Socket> replicas = Collections.synchronizedList(new ArrayList<>());
     public static String masterHost;
     public static int masterPort;
     public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
@@ -134,6 +135,28 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private String encodeCmd(String[] parts) {
+        StringBuilder sb = new StringBuilder("*" + parts.length + "\r\n");
+
+        for (String part : parts) {
+            sb.append(buildBulkString(part));
+        }
+        return sb.toString();
+    }
+
+    private void propagate(String[] parts) {
+        String encoded = encodeCmd(parts);
+
+        synchronized (replicas) {
+            for (Socket replica : replicas) {
+                try {
+                    replica.getOutputStream().write(encoded.getBytes(StandardCharsets.UTF_8));
+                }
+                catch (IOException ignored) {}
+            }
+        }
+    }
+
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
             sendToClient("+PONG\r\n");
@@ -163,6 +186,7 @@ public class ConnectThread extends Thread {
 
             storage.put(parts[1], new StoredValue(parts[2], expiresAt));
             markKeyModified(parts[1], this);
+            propagate(parts);
             sendToClient("+OK\r\n");
         }
         else if (parts[0].equals("GET")) {
@@ -648,6 +672,7 @@ public class ConnectThread extends Thread {
                     byte[] rdb = Base64.getDecoder().decode("UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
                     clientSocket.getOutputStream().write(("$" + rdb.length + "\r\n").getBytes(StandardCharsets.UTF_8));
                     clientSocket.getOutputStream().write(rdb);
+                    replicas.add(clientSocket);
                 }
                 else {
                     exec(parts);
@@ -660,6 +685,7 @@ public class ConnectThread extends Thread {
         finally {
             try {
                 connections.remove(this);
+                replicas.remove(clientSocket);
 
                 if (clientSocket != null) {
                     clientSocket.close();
