@@ -606,6 +606,9 @@ public class ConnectThread extends Thread {
             String info = role + "\r\nmaster_replid:" + masterReplId + "\r\nmaster_repl_offset:" + masterReplOffset;
             sendToClient(buildBulkString(info));
         }
+        else if (parts[0].equals("WAIT")) {
+            sendToClient(":" + replicas.size() + "\r\n");
+        }
     }
 
     public void run() {
