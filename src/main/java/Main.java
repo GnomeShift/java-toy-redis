@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -43,14 +44,42 @@ public class Main {
             if (ConnectThread.isReplica) {
                 try {
                     masterSocket = new Socket(ConnectThread.masterHost, ConnectThread.masterPort);
+                    InputStream masterInput = masterSocket.getInputStream();
+                    RespParser respParser = new RespParser(masterInput);
                     sendCmd(masterSocket, "PING");
-                    RespParser respParser = new RespParser(masterSocket.getInputStream());
                     respParser.readLine();
                     sendCmd(masterSocket, "REPLCONF", "listening-port", Integer.toString(port));
                     respParser.readLine();
                     sendCmd(masterSocket, "REPLCONF", "capa", "psync2");
                     respParser.readLine();
                     sendCmd(masterSocket, "PSYNC", "?", "-1");
+                    respParser.readLine();
+
+                    String rdbHeader = respParser.readLine();
+                    int rdbLength = Integer.parseInt(rdbHeader.substring(1));
+                    byte[] rdbBytes = new byte[rdbLength];
+                    int offset = 0;
+
+                    while (offset < rdbLength) {
+                        int n = masterInput.read(rdbBytes, offset, rdbLength - offset);
+
+                        if (n == -1) {
+                            break;
+                        }
+
+                        offset += n;
+                    }
+
+                    ConnectThread replicaProcessor = new ConnectThread(masterSocket);
+                    Thread replicaThread = new Thread(() -> {
+                        try {
+                            replicaProcessor.processMasterCmd(respParser);
+                        }
+                        catch (IOException e) {
+                            System.out.println("Master connection closed: " + e.getMessage());
+                        }
+                    });
+                    replicaThread.start();
                 }
                 catch (IOException e) {
                     System.out.println("Failed to connect to master: " + e.getMessage());

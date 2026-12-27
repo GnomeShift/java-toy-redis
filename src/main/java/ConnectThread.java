@@ -157,6 +157,15 @@ public class ConnectThread extends Thread {
         }
     }
 
+    public void processMasterCmd(RespParser parser) throws IOException {
+        String[] parts;
+
+        while ((parts = parser.readCommand()) != null) {
+            buffer = new StringBuilder();
+            exec(parts);
+        }
+    }
+
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
             sendToClient("+PONG\r\n");
