@@ -552,6 +552,9 @@ public class ConnectThread extends Thread {
                 }
             }
         }
+        else if (parts[0].equals("INFO")) {
+            sendToClient(buildBulkString("role:master"));
+        }
     }
 
     public void run() {
