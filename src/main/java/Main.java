@@ -4,6 +4,17 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
 public class Main {
+    public static void sendCmd(Socket socket, String... cmd) throws IOException {
+        StringBuilder sb = new StringBuilder("*" + cmd.length + "\r\n");
+
+        for (String arg : cmd) {
+            sb.append("$").append(arg.getBytes(StandardCharsets.UTF_8).length).append("\r\n");
+            sb.append(arg).append("\r\n");
+        }
+
+        socket.getOutputStream().write(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
     public static void main(String[] args) {
         ServerSocket serverSocket;
         Socket clientSocket;
@@ -32,15 +43,14 @@ public class Main {
             if (ConnectThread.isReplica) {
                 try {
                     masterSocket = new Socket(ConnectThread.masterHost, ConnectThread.masterPort);
-                    masterSocket.getOutputStream().write("*1\r\n$4\r\nPING\r\n".getBytes(StandardCharsets.UTF_8));
+                    sendCmd(masterSocket, "PING");
                     RespParser respParser = new RespParser(masterSocket.getInputStream());
                     respParser.readLine();
-                    masterSocket.getOutputStream().write(("*3\r\n$8\r\nREPLCONF\r\n$14\r\nlistening-port\r\n$" + Integer.toString(port).length()
-                            + "\r\n" + port + "\r\n").getBytes(StandardCharsets.UTF_8));
+                    sendCmd(masterSocket, "REPLCONF", "listening-port", Integer.toString(port));
                     respParser.readLine();
-                    masterSocket.getOutputStream().write("*3\r\n$8\r\nREPLCONF\r\n$4\r\ncapa\r\n$6\r\npsync2\r\n".getBytes(StandardCharsets.UTF_8));
+                    sendCmd(masterSocket, "REPLCONF", "capa", "psync2");
                     respParser.readLine();
-                    masterSocket.getOutputStream().write("*3\r\n$5\r\nPSYNC\r\n$1\r\n?\r\n$2\r\n-1\r\n".getBytes(StandardCharsets.UTF_8));
+                    sendCmd(masterSocket, "PSYNC", "?", "-1");
                 }
                 catch (IOException e) {
                     System.out.println("Failed to connect to master: " + e.getMessage());
