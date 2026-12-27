@@ -640,6 +640,9 @@ public class ConnectThread extends Thread {
                     watchClean = true;
                     sendToClient("+OK\r\n");
                 }
+                else if (parts[0].equals("REPLCONF")) {
+                    sendToClient("+OK\r\n");
+                }
                 else {
                     exec(parts);
                 }
