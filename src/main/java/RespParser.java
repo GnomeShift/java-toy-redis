@@ -34,7 +34,7 @@ public class RespParser {
         return parts;
     }
 
-    private String readLine() throws IOException {
+    public String readLine() throws IOException {
         StringBuilder sb = new StringBuilder();
         int b;
 
