@@ -22,10 +22,11 @@ public class ConnectThread extends Thread {
     private  static final Object streamsLock = new Object();
     public static boolean isReplica = false;
     public static final List<Socket> replicas = Collections.synchronizedList(new ArrayList<>());
+    public static final Map<Socket, Long> replicaOffsets = new ConcurrentHashMap<>();
     public static String masterHost;
     public static int masterPort;
     public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
-    public static final long masterReplOffset = 0;
+    public static volatile long masterReplOffset = 0;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -148,6 +149,8 @@ public class ConnectThread extends Thread {
         String encoded = encodeCmd(parts);
 
         synchronized (replicas) {
+            masterReplOffset += encoded.getBytes(StandardCharsets.UTF_8).length;
+
             for (Socket replica : replicas) {
                 try {
                     replica.getOutputStream().write(encoded.getBytes(StandardCharsets.UTF_8));
@@ -607,7 +610,54 @@ public class ConnectThread extends Thread {
             sendToClient(buildBulkString(info));
         }
         else if (parts[0].equals("WAIT")) {
-            sendToClient(":" + replicas.size() + "\r\n");
+            int numReplicas = Integer.parseInt(parts[1]);
+            int timeout = Integer.parseInt(parts[2]);
+            long target = masterReplOffset;
+            int count;
+
+            if (target == 0) {
+                count = replicas.size();
+            }
+            else {
+                String getAck = encodeCmd(new String[]{"REPLCONF", "GETACK", "*"});
+
+                synchronized (replicas) {
+                    for (Socket replica : replicas) {
+                        try {
+                            replica.getOutputStream().write(getAck.getBytes(StandardCharsets.UTF_8));
+                        }
+                        catch (IOException ignored) {}
+                    }
+                }
+
+                long expiryTime = System.currentTimeMillis() + timeout;
+
+                while (true) {
+                    count = 0;
+
+                    synchronized (replicas) {
+                        for (Socket replica : replicas) {
+                            if (replicaOffsets.getOrDefault(replica, 0L) >= target) {
+                                count++;
+                            }
+                        }
+                    }
+
+                    if (count >= numReplicas || System.currentTimeMillis() >= expiryTime) {
+                        break;
+                    }
+
+                    try {
+                        Thread.sleep(10);
+                    }
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+
+            sendToClient(":" + count + "\r\n");
         }
     }
 
@@ -688,7 +738,12 @@ public class ConnectThread extends Thread {
                     sendToClient("+OK\r\n");
                 }
                 else if (parts[0].equals("REPLCONF")) {
-                    sendToClient("+OK\r\n");
+                    if (parts.length >= 3 && parts[1].equals("ACK")) {
+                        replicaOffsets.put(clientSocket, Long.parseLong(parts[2]));
+                    }
+                    else {
+                        sendToClient("+OK\r\n");
+                    }
                 }
                 else if (parts[0].equals("PSYNC")) {
                     sendToClient("+FULLRESYNC " + masterReplId + " " + masterReplOffset + "\r\n");
@@ -696,6 +751,7 @@ public class ConnectThread extends Thread {
                     clientSocket.getOutputStream().write(("$" + rdb.length + "\r\n").getBytes(StandardCharsets.UTF_8));
                     clientSocket.getOutputStream().write(rdb);
                     replicas.add(clientSocket);
+                    replicaOffsets.put(clientSocket, 0L);
                 }
                 else {
                     exec(parts);
@@ -709,6 +765,7 @@ public class ConnectThread extends Thread {
             try {
                 connections.remove(this);
                 replicas.remove(clientSocket);
+                replicaOffsets.remove(clientSocket);
 
                 if (clientSocket != null) {
                     clientSocket.close();
