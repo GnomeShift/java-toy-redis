@@ -623,6 +623,11 @@ public class ConnectThread extends Thread {
                         sendToClient("+OK\r\n");
                     }
                 }
+                else if (parts[0].equals("UNWATCH")) {
+                    watchKeys.clear();
+                    watchClean = true;
+                    sendToClient("+OK\r\n");
+                }
                 else {
                     exec(parts);
                 }
