@@ -553,7 +553,7 @@ public class ConnectThread extends Thread {
                     continue;
                 }
 
-                if (inTransaction && !parts[0].equals("EXEC") && !parts[0].equals("DISCARD")) {
+                if (inTransaction && !parts[0].equals("EXEC") && !parts[0].equals("DISCARD") && !parts[0].equals("WATCH")) {
                     transactions.add(parts);
                     sendToClient("+QUEUED\r\n");
                     continue;
@@ -592,8 +592,13 @@ public class ConnectThread extends Thread {
                     }
                 }
                 else if (parts[0].equals("WATCH")) {
-                    watchKeys.add(parts[1]);
-                    sendToClient("+OK\r\n");
+                    if (inTransaction) {
+                        sendToClient("-ERR WATCH inside MULTI is not allowed\r\n");
+                    }
+                    else {
+                        watchKeys.add(parts[1]);
+                        sendToClient("+OK\r\n");
+                    }
                 }
                 else {
                     exec(parts);
