@@ -161,8 +161,14 @@ public class ConnectThread extends Thread {
         String[] parts;
 
         while ((parts = parser.readCommand()) != null) {
-            buffer = new StringBuilder();
-            exec(parts);
+            if (parts[0].equals("REPLCONF") && parts.length >= 2 && parts[1].equals("GETACK")) {
+                String resp = encodeCmd(new String[]{"REPLCONF", "ACK", "0"});
+                clientSocket.getOutputStream().write(resp.getBytes(StandardCharsets.UTF_8));
+            }
+            else {
+                buffer = new StringBuilder();
+                exec(parts);
+            }
         }
     }
 
