@@ -10,11 +10,13 @@ public class ConnectThread extends Thread {
     // The same key can't be both string and list, cuz it's in separate maps
     public static final Map<String, List<String>> lists = new ConcurrentHashMap<>();
     public static final Map<String, List<Stream>> streams = new ConcurrentHashMap<>();
+    public static final Set<ConnectThread> connections = ConcurrentHashMap.newKeySet();
     private boolean inTransaction = false;
     public final List<String[]> transactions = new ArrayList<>();
     // Write to a socket by default
     public StringBuilder buffer = null;
-    public static final Set<String> watchKeys = new HashSet<>();
+    public final Set<String> watchKeys = ConcurrentHashMap.newKeySet();
+    private volatile boolean watchClean = true;
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
@@ -119,6 +121,14 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private static void markKeyModified(String key, ConnectThread source) {
+        for (ConnectThread connection : connections) {
+            if (connection != null && connection.watchKeys.contains(key)) {
+                connection.watchClean = false;
+            }
+        }
+    }
+
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
             sendToClient("+PONG\r\n");
@@ -147,6 +157,7 @@ public class ConnectThread extends Thread {
             }
 
             storage.put(parts[1], new StoredValue(parts[2], expiresAt));
+            markKeyModified(parts[1], this);
             sendToClient("+OK\r\n");
         }
         else if (parts[0].equals("GET")) {
@@ -547,6 +558,7 @@ public class ConnectThread extends Thread {
         try {
             RespParser parser = new RespParser(clientSocket.getInputStream());
             String[] parts;
+            connections.add(this);
 
             while ((parts = parser.readCommand()) != null) {
                 if (parts.length == 0) {
@@ -568,17 +580,28 @@ public class ConnectThread extends Thread {
                         sendToClient("-ERR EXEC without MULTI\r\n");
                     }
                     else {
-                        buffer = new StringBuilder();
+                        boolean abort = !watchClean;
+                        watchKeys.clear();
+                        watchClean = true;
 
-                        for (String[] command : transactions) {
-                            exec(command);
+                        if (abort) {
+                            transactions.clear();
+                            inTransaction = false;
+                            sendToClient("*-1\r\n");
                         }
+                        else {
+                            buffer = new StringBuilder();
 
-                        String resp = "*" + transactions.size() + "\r\n" + buffer;
-                        buffer = null;
-                        transactions.clear();
-                        inTransaction = false;
-                        sendToClient(resp);
+                            for (String[] command : transactions) {
+                                exec(command);
+                            }
+
+                            String resp = "*" + transactions.size() + "\r\n" + buffer;
+                            buffer = null;
+                            transactions.clear();
+                            inTransaction = false;
+                            sendToClient(resp);
+                        }
                     }
                 }
                 else if (parts[0].equals("DISCARD")) {
@@ -610,6 +633,8 @@ public class ConnectThread extends Thread {
         }
         finally {
             try {
+                connections.remove(this);
+
                 if (clientSocket != null) {
                     clientSocket.close();
                 }
