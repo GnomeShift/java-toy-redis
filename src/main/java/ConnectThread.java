@@ -29,8 +29,12 @@ public class ConnectThread extends Thread {
     public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
     public static volatile long masterReplOffset = 0;
     // Persistence
-    public static String dir = "";
+    public static String dir = System.getProperty("user.dir");
     public static String dbFileName = "";
+    public static String appendOnly = "no";
+    public static String appendDirName = "appendonlydir";
+    public static String appendFileName = "appendonly.aof";
+    public static String appendFsync = "everysec";
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -671,6 +675,18 @@ public class ConnectThread extends Thread {
             }
             else if (parts[2].equals("dbfilename")) {
                 value = dbFileName;
+            }
+            else if (parts[2].equals("appendonly")) {
+                value = appendOnly;
+            }
+            else if (parts[2].equals("appenddirname")) {
+                value = appendDirName;
+            }
+            else if (parts[2].equals("appendfilename")) {
+                value = appendFileName;
+            }
+            else if (parts[2].equals("appendfsync")) {
+                value = appendFsync;
             }
 
             sendToClient("*2\r\n" + buildBulkString(parts[2]) + buildBulkString(value));
