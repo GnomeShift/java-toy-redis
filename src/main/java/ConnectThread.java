@@ -673,6 +673,15 @@ public class ConnectThread extends Thread {
 
             sendToClient("*2\r\n" + buildBulkString(parts[2]) + buildBulkString(value));
         }
+        else if (parts[0].equals("KEYS")) {
+            StringBuilder sb = new StringBuilder("*" + storage.size() + "\r\n");
+
+            for (String key : storage.keySet()) {
+                sb.append(buildBulkString(key));
+            }
+
+            sendToClient(sb.toString());
+        }
     }
 
     public void run() {
