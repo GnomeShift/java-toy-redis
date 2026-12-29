@@ -43,6 +43,8 @@ public class ConnectThread extends Thread {
     // Pub/Sub
     public final Set<String> subscriptions = new HashSet<>();
     public static final Map<String, Set<ConnectThread>> subscribers = new ConcurrentHashMap<>();
+    // Sorted sets
+    public static final Map<String, Map<String, Double>> sortedSets = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -755,6 +757,15 @@ public class ConnectThread extends Thread {
             }
 
             sendToClient("*3\r\n" + buildBulkString("unsubscribe") + buildBulkString(parts[1]) + ":" + subscriptions.size() + "\r\n");
+        }
+        else if (parts[0].equals("ZADD")) {
+            String key  = parts[1];
+            double score = Double.parseDouble(parts[2]);
+            String member = parts[3];
+            Map<String, Double> zset = sortedSets.computeIfAbsent(key, _ -> new ConcurrentHashMap<>());
+            Double prev = zset.put(member, score);
+
+            sendToClient(":" + (prev == null ? 1 : 0) + "\r\n");
         }
     }
 
