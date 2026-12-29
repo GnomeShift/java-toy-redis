@@ -58,7 +58,14 @@ public class Main {
 
             if (ConnectThread.appendOnly.equalsIgnoreCase("yes")) {
                 try {
-                    Files.createDirectories(Path.of(ConnectThread.dir, ConnectThread.appendDirName));
+                    Path aofDir = Path.of(ConnectThread.dir, ConnectThread.appendDirName);
+                    Files.createDirectories(aofDir);
+
+                    Path aofFile = aofDir.resolve(ConnectThread.appendFileName + ".1.incr.aof");
+
+                    if (!Files.exists(aofFile)) {
+                        Files.createFile(aofFile);
+                    }
                 }
                 catch (IOException e) {
                     System.out.println("Failed to create append-only directory: " + e.getMessage());
