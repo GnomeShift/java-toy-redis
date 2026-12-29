@@ -767,6 +767,29 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + (prev == null ? 1 : 0) + "\r\n");
         }
+        else if (parts[0].equals("ZRANK")) {
+            String key = parts[1];
+            String member = parts[2];
+            Map<String, Double> zset = sortedSets.get(key);
+
+            if (zset == null || !zset.containsKey(member)) {
+                sendToClient("$-1\r\n");
+            }
+            else {
+                List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
+                entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
+                int rank = -1;
+
+                for (int i = 0; i < entries.size(); i++) {
+                    if (entries.get(i).getKey().equals(member)) {
+                        rank = i;
+                        break;
+                    }
+                }
+
+                sendToClient(":" + rank + "\r\n");
+            }
+        }
     }
 
     public void run() {
