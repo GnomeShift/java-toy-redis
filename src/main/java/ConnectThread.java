@@ -210,7 +210,12 @@ public class ConnectThread extends Thread {
 
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
-            sendToClient("+PONG\r\n");
+            if (!subscriptions.isEmpty()) {
+                sendToClient("*2\r\n" + buildBulkString("pong") + buildBulkString(""));
+            }
+            else {
+                sendToClient("+PONG\r\n");
+            }
         }
         else if (parts[0].equals("ECHO")) {
             String arg = "";
