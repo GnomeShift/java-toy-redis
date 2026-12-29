@@ -42,6 +42,7 @@ public class ConnectThread extends Thread {
     public static boolean replayingAof = false;
     // Pub/Sub
     public final Set<String> subscriptions = new HashSet<>();
+    public static final Map<String, Set<ConnectThread>> subscribers = new ConcurrentHashMap<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -728,7 +729,12 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("SUBSCRIBE")) {
             subscriptions.add(parts[1]);
+            subscribers.computeIfAbsent(parts[0], _ -> ConcurrentHashMap.newKeySet()).add(this);
             sendToClient("*3\r\n" + buildBulkString("subscribe") + buildBulkString(parts[1]) + ":" + subscriptions.size() + "\r\n");
+        }
+        else if (parts[0].equals("PUBLISH")) {
+            Set<ConnectThread> chSubscribers = subscribers.get(parts[1]);
+            sendToClient(":" + (chSubscribers == null ? 0 : chSubscribers.size()) + "\r\n");
         }
     }
 
@@ -849,6 +855,10 @@ public class ConnectThread extends Thread {
                 connections.remove(this);
                 replicas.remove(clientSocket);
                 replicaOffsets.remove(clientSocket);
+
+                for (Set<ConnectThread> chSubscribers : subscribers.values()) {
+                    chSubscribers.remove(this);
+                }
 
                 if (clientSocket != null) {
                     clientSocket.close();
