@@ -66,6 +66,11 @@ public class Main {
                     if (!Files.exists(aofFile)) {
                         Files.createFile(aofFile);
                     }
+
+                    Path manifestFile = aofDir.resolve(ConnectThread.appendFileName + ".manifest");
+                    if (!Files.exists(manifestFile)) {
+                        Files.writeString(manifestFile, "file " + ConnectThread.appendFileName + ".1.incr.aof seq 1 type i\n");
+                    }
                 }
                 catch (IOException e) {
                     System.out.println("Failed to create append-only directory: " + e.getMessage());
