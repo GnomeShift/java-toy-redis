@@ -743,6 +743,18 @@ public class ConnectThread extends Thread {
                     sendToClient("+QUEUED\r\n");
                     continue;
                 }
+                if (!subscriptions.isEmpty()) {
+                    String command = parts[0];
+
+                    boolean allow = command.equals("SUBSCRIBE") || command.equals("UNSUBSCRIBE") || command.equals("PSUBSCRIBE") ||
+                            command.equals("PUNSUBSCRIBE") || command.equals("PING") || command.equals("QUIT");
+
+                    if (!allow) {
+                        sendToClient("-ERR Can't execute '" + command.toLowerCase() +
+                                "': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context\r\n");
+                        continue;
+                    }
+                }
                 if (parts[0].equals("MULTI")) {
                     inTransaction = true;
                     transactions.clear();
