@@ -37,6 +37,18 @@ public class Main {
             if (args[i].equals("--dbfilename") && i + 1 < args.length) {
                 ConnectThread.dbFileName = args[1 + i];
             }
+            if (args[i].equals("--appendonly") && i + 1 < args.length) {
+                ConnectThread.appendOnly = args[1 + i];
+            }
+            if (args[i].equals("--appenddirname") && i + 1 < args.length) {
+                ConnectThread.appendDirName = args[1 + i];
+            }
+            if (args[i].equals("--appendfilename") && i + 1 < args.length) {
+                ConnectThread.appendFileName = args[1 + i];
+            }
+            if (args[i].equals("--appendfsync") && i + 1 < args.length) {
+                ConnectThread.appendFsync = args[1 + i];
+            }
         }
 
         try {
