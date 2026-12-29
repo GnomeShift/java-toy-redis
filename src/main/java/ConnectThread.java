@@ -734,6 +734,16 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("PUBLISH")) {
             Set<ConnectThread> chSubscribers = subscribers.get(parts[1]);
+
+            if (chSubscribers != null) {
+                for (ConnectThread subscriber : chSubscribers) {
+                    try {
+                        subscriber.sendToClient("*3\r\n" + buildBulkString("message") + buildBulkString(parts[1]) + buildBulkString(parts[2]));
+                    }
+                    catch (IOException ignored) {}
+                }
+            }
+
             sendToClient(":" + (chSubscribers == null ? 0 : chSubscribers.size()) + "\r\n");
         }
     }
