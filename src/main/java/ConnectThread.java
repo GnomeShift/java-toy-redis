@@ -843,6 +843,20 @@ public class ConnectThread extends Thread {
                 sendToClient(buildBulkString(score.toString()));
             }
         }
+        else if (parts[0].equals("ZREM")) {
+            Map<String, Double> zset = sortedSets.get(parts[1]);
+            int removed = 0;
+
+            if (zset != null) {
+                for (int i = 2; i < parts.length; i++) {
+                    if (zset.remove(parts[i]) != null) {
+                        removed++;
+                    }
+                }
+            }
+
+            sendToClient(":" + removed + "\r\n");
+        }
     }
 
     public void run() {
