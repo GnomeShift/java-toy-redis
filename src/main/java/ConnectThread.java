@@ -1,6 +1,9 @@
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -35,6 +38,7 @@ public class ConnectThread extends Thread {
     public static String appendDirName = "appendonlydir";
     public static String appendFileName = "appendonly.aof";
     public static String appendFsync = "everysec";
+    public static String aofFilePath;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -168,6 +172,19 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private void appendToAof(String[] parts) {
+        if (!appendOnly.equalsIgnoreCase("yes") || aofFilePath == null) {
+            return;
+        }
+
+        try {
+            Files.writeString(Path.of(aofFilePath), encodeCmd(parts), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        }
+        catch (IOException e) {
+            System.out.println("Failed to write to AOF: " + e.getMessage());
+        }
+    }
+
     public void processMasterCmd(RespParser parser) throws IOException {
         String[] parts;
         int offset = 0;
@@ -218,6 +235,7 @@ public class ConnectThread extends Thread {
             storage.put(parts[1], new StoredValue(parts[2], expiresAt));
             markKeyModified(parts[1], this);
             propagate(parts);
+            appendToAof(parts);
             sendToClient("+OK\r\n");
         }
         else if (parts[0].equals("GET")) {

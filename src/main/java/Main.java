@@ -71,6 +71,20 @@ public class Main {
                     if (!Files.exists(manifestFile)) {
                         Files.writeString(manifestFile, "file " + ConnectThread.appendFileName + ".1.incr.aof seq 1 type i\n");
                     }
+
+                    String aofFileName = ConnectThread.appendFileName + ".1.incr.aof";
+
+                    for (String line : Files.readAllLines(manifestFile)) {
+                        String[] words = line.split(" ");
+
+                        for (int i = 0; i + 1 < words.length; i++) {
+                            if (words[i].equals("type") && words[i + 1].equals("i")) {
+                                aofFileName = words[1];
+                            }
+                        }
+                    }
+
+                    ConnectThread.aofFilePath = aofDir.resolve(aofFileName).toString();
                 }
                 catch (IOException e) {
                     System.out.println("Failed to create append-only directory: " + e.getMessage());
