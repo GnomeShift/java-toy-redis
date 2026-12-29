@@ -832,6 +832,17 @@ public class ConnectThread extends Thread {
             Map<String, Double> zset = sortedSets.get(parts[1]);
             sendToClient(":" + (zset == null ? 0 : zset.size()) + "\r\n");
         }
+        else if (parts[0].equals("ZSCORE")) {
+            Map<String, Double> zset = sortedSets.get(parts[1]);
+            Double score = zset == null ? null : zset.get(parts[2]);
+
+            if (score == null) {
+                sendToClient("$-1\r\n");
+            }
+            else {
+                sendToClient(buildBulkString(score.toString()));
+            }
+        }
     }
 
     public void run() {
