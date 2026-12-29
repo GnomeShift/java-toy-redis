@@ -790,6 +790,44 @@ public class ConnectThread extends Thread {
                 sendToClient(":" + rank + "\r\n");
             }
         }
+        else if (parts[0].equals("ZRANGE")) {
+            String key = parts[1];
+            int start = Integer.parseInt(parts[2]);
+            int end = Integer.parseInt(parts[3]);
+            Map<String, Double> zset = sortedSets.get(key);
+            List<String> selected = new ArrayList<>();
+
+            if (zset != null && !zset.isEmpty()) {
+                List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
+                entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
+                int size = entries.size();
+
+                if (start < 0) {
+                    start += size;
+                }
+                if (start < 0) {
+                    start = 0;
+                }
+                if (end < 0) {
+                    end += size;
+                }
+                if (end >= size) {
+                    end = size - 1;
+                }
+
+                for (int i = start; i <= end; i++) {
+                    selected.add(entries.get(i).getKey());
+                }
+            }
+
+            StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
+
+            for (String member : selected) {
+                sb.append(buildBulkString(member));
+            }
+
+            sendToClient(sb.toString());
+        }
     }
 
     public void run() {
