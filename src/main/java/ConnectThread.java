@@ -828,6 +828,10 @@ public class ConnectThread extends Thread {
 
             sendToClient(sb.toString());
         }
+        else if (parts[0].equals("ZCARD")) {
+            Map<String, Double> zset = sortedSets.get(parts[1]);
+            sendToClient(":" + (zset == null ? 0 : zset.size()) + "\r\n");
+        }
     }
 
     public void run() {
