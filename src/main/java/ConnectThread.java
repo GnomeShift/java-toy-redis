@@ -729,7 +729,7 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("SUBSCRIBE")) {
             subscriptions.add(parts[1]);
-            subscribers.computeIfAbsent(parts[0], _ -> ConcurrentHashMap.newKeySet()).add(this);
+            subscribers.computeIfAbsent(parts[1], _ -> ConcurrentHashMap.newKeySet()).add(this);
             sendToClient("*3\r\n" + buildBulkString("subscribe") + buildBulkString(parts[1]) + ":" + subscriptions.size() + "\r\n");
         }
         else if (parts[0].equals("PUBLISH")) {
