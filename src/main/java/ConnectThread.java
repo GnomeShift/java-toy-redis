@@ -39,6 +39,7 @@ public class ConnectThread extends Thread {
     public static String appendFileName = "appendonly.aof";
     public static String appendFsync = "everysec";
     public static String aofFilePath;
+    public static boolean replayingAof = false;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -173,7 +174,7 @@ public class ConnectThread extends Thread {
     }
 
     private void appendToAof(String[] parts) {
-        if (!appendOnly.equalsIgnoreCase("yes") || aofFilePath == null) {
+        if (!appendOnly.equalsIgnoreCase("yes") || aofFilePath == null || replayingAof) {
             return;
         }
 

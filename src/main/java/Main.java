@@ -85,6 +85,24 @@ public class Main {
                     }
 
                     ConnectThread.aofFilePath = aofDir.resolve(aofFileName).toString();
+
+                    if (ConnectThread.appendOnly.equalsIgnoreCase("yes") && ConnectThread.aofFilePath != null) {
+                        ConnectThread.replayingAof = true;
+
+                        try {
+                            ConnectThread proc = new ConnectThread(new Socket());
+
+                            try (InputStream in = Files.newInputStream(Path.of(ConnectThread.aofFilePath))) {
+                                proc.processMasterCmd(new RespParser(in));
+                            }
+                        }
+                        catch (IOException e) {
+                            System.out.println("Failed to replay AOF: " + e.getMessage());
+                        }
+                        finally {
+                            ConnectThread.replayingAof = false;
+                        }
+                    }
                 }
                 catch (IOException e) {
                     System.out.println("Failed to create append-only directory: " + e.getMessage());
