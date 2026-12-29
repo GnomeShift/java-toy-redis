@@ -746,6 +746,16 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + (chSubscribers == null ? 0 : chSubscribers.size()) + "\r\n");
         }
+        else if (parts[0].equals("UNSUBSCRIBE")) {
+            subscriptions.remove(parts[1]);
+            Set<ConnectThread> chSubscribers = subscribers.get(parts[1]);
+
+            if (chSubscribers != null) {
+                chSubscribers.remove(this);
+            }
+
+            sendToClient("*3\r\n" + buildBulkString("unsubscribe") + buildBulkString(parts[1]) + ":" + subscriptions.size() + "\r\n");
+        }
     }
 
     public void run() {
