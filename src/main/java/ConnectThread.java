@@ -857,6 +857,33 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + removed + "\r\n");
         }
+        else if (parts[0].equals("SETBIT")) {
+            String key = parts[1];
+            int offset = Integer.parseInt(parts[2]);
+            int bitValue = Integer.parseInt(parts[3]);
+            int byteIndex = offset / 8;
+            int bitIndex = 7 - (offset % 8);
+            StoredValue sv = storage.get(key);
+
+            if (isExpired(sv)) {
+                storage.remove(key, sv);
+                sv = null;
+            }
+
+            byte[] bytes = sv == null ? new byte[byteIndex + 1] : Arrays.copyOf(sv.value.getBytes(StandardCharsets.ISO_8859_1), byteIndex + 1);
+            int original = (bytes[byteIndex] & (1 << bitIndex)) != 0 ? 1 : 0;
+
+            if (bitValue == 1) {
+                bytes[byteIndex] = (byte) (bytes[byteIndex] | (1 << bitIndex));
+            }
+            else {
+                bytes[byteIndex] = (byte) (bytes[byteIndex] & ~(1 << bitIndex));
+            }
+
+            long expiresAt = sv == null ? -1 : sv.expiresAtMillis;
+            storage.put(key, new StoredValue(new String(bytes, StandardCharsets.ISO_8859_1), expiresAt));
+            sendToClient(":" + original + "\r\n");
+        }
     }
 
     public void run() {
