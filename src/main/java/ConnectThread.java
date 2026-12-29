@@ -20,6 +20,7 @@ public class ConnectThread extends Thread {
     // Anti-client race condition
     private static final Object listsLock = new Object();
     private  static final Object streamsLock = new Object();
+    // Replication
     public static boolean isReplica = false;
     public static final List<Socket> replicas = Collections.synchronizedList(new ArrayList<>());
     public static final Map<Socket, Long> replicaOffsets = new ConcurrentHashMap<>();
@@ -27,6 +28,7 @@ public class ConnectThread extends Thread {
     public static int masterPort;
     public static final String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
     public static volatile long masterReplOffset = 0;
+    // Persistence
     public static String dir = "";
     public static String dbFileName = "";
 
