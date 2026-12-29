@@ -3,6 +3,8 @@ import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class Main {
     public static void sendCmd(Socket socket, String... cmd) throws IOException {
@@ -53,6 +55,16 @@ public class Main {
 
         try {
             RdbLoader.load(ConnectThread.dir, ConnectThread.dbFileName, ConnectThread.storage);
+
+            if (ConnectThread.appendOnly.equalsIgnoreCase("yes")) {
+                try {
+                    Files.createDirectories(Path.of(ConnectThread.dir, ConnectThread.appendDirName));
+                }
+                catch (IOException e) {
+                    System.out.println("Failed to create append-only directory: " + e.getMessage());
+                }
+            }
+
             serverSocket = new ServerSocket(port);
             // Since the tester restarts your program quite often, setting SO_REUSEADDR
             // ensures that we don't run into 'Address already in use' errors
