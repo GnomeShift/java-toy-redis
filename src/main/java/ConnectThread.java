@@ -40,6 +40,8 @@ public class ConnectThread extends Thread {
     public static String appendFsync = "everysec";
     public static String aofFilePath;
     public static boolean replayingAof = false;
+    // Pub/Sub
+    public final Set<String> subscriptions = new HashSet<>();
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
@@ -718,6 +720,10 @@ public class ConnectThread extends Thread {
             }
 
             sendToClient(sb.toString());
+        }
+        else if (parts[0].equals("SUBSCRIBE")) {
+            subscriptions.add(parts[1]);
+            sendToClient("*3\r\n" + buildBulkString("subscribe") + buildBulkString(parts[1]) + ":" + subscriptions.size() + "\r\n");
         }
     }
 
