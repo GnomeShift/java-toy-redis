@@ -1062,6 +1062,19 @@ public class ConnectThread extends Thread {
                 sendToClient("+OK\r\n");
             }
         }
+        else if (parts[0].equals("AUTH")) {
+            String username = parts.length >= 3 ? parts[1] : "default";
+            String password = parts.length >= 3 ? parts[2] : parts[1];
+            boolean ok = username.equals("default") && (defaultUserNopass || defaultUserPasswords.contains(sha256Hex(password)));
+
+            if (ok) {
+                currentUser = username;
+                sendToClient("+OK\r\n");
+            }
+            else {
+                sendToClient("-WRONGPASS invalid username-password pair or user is disabled.\r\n");
+            }
+        }
     }
 
     public void run() {
