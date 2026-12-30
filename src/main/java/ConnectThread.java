@@ -131,6 +131,11 @@ public class ConnectThread extends Thread {
         return sv;
     }
 
+    private byte[] getRealBytes(String key) {
+        StoredValue sv = getRealValue(key);
+        return sv == null ? null : sv.value.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
     private List<String> getOrCreateList(String key) {
         return lists.computeIfAbsent(key, _ -> new ArrayList<>());
     }
@@ -843,32 +848,21 @@ public class ConnectThread extends Thread {
             int offset = Integer.parseInt(parts[2]);
             int byteIndex = offset / 8;
             int bitIndex = 7 - (offset % 8);
-            StoredValue sv = getRealValue(key);
-
-            int bit = 0;
-
-            if (sv != null) {
-                byte[] bytes = sv.value.getBytes(StandardCharsets.ISO_8859_1);
-
-                if (byteIndex < bytes.length) {
-                    bit = (bytes[byteIndex] & (1 << bitIndex)) != 0 ? 1 : 0;
-                }
-            }
-
+            byte[] bytes = getRealBytes(key);
+            int bit = bytes != null && byteIndex < bytes.length && (bytes[byteIndex] & (1 << bitIndex)) != 0 ? 1 : 0;
             sendToClient(":" + bit + "\r\n");
         }
         else if (parts[0].equals("STRLEN")) {
             String key = parts[1];
-            StoredValue sv = getRealValue(key);
-            sendToClient(":" + (sv == null ? 0 : sv.value.getBytes(StandardCharsets.ISO_8859_1).length) + "\r\n");
+            byte[] bytes = getRealBytes(key);
+            sendToClient(":" + (bytes == null ? 0 : bytes.length) + "\r\n");
         }
         else if (parts[0].equals("BITCOUNT")) {
             String key = parts[1];
-            StoredValue sv = getRealValue(key);
+            byte[] bytes = getRealBytes(key);
             int count = 0;
 
-            if (sv != null) {
-                byte[] bytes = sv.value.getBytes(StandardCharsets.ISO_8859_1);
+            if (bytes != null) {
                 int start = 0;
                 int end = bytes.length - 1;
 
@@ -895,8 +889,12 @@ public class ConnectThread extends Thread {
             int maxLen = 0;
 
             for (int i = 3; i < parts.length; i++) {
-                StoredValue sv = getRealValue(parts[i]);
-                byte[] bytes = sv == null ? new byte[0] : sv.value.getBytes(StandardCharsets.ISO_8859_1);
+                byte[] bytes = getRealBytes(parts[i]);
+
+                if (bytes == null) {
+                    bytes = new byte[0];
+                }
+
                 source.add(bytes);
                 maxLen = Math.max(maxLen, bytes.length);
             }
