@@ -870,7 +870,8 @@ public class ConnectThread extends Thread {
                 sv = null;
             }
 
-            byte[] bytes = sv == null ? new byte[byteIndex + 1] : Arrays.copyOf(sv.value.getBytes(StandardCharsets.ISO_8859_1), byteIndex + 1);
+            byte[] oldBytes = sv == null ? new byte[0] : sv.value.getBytes(StandardCharsets.ISO_8859_1);
+            byte[] bytes = Arrays.copyOf(oldBytes, Math.max(oldBytes.length, byteIndex + 1));
             int original = (bytes[byteIndex] & (1 << bitIndex)) != 0 ? 1 : 0;
 
             if (bitValue == 1) {
@@ -949,6 +950,46 @@ public class ConnectThread extends Thread {
             }
 
             sendToClient(":" + count + "\r\n");
+        }
+        else if (parts[0].equals("BITOP")) {
+            String dest = parts[2];
+            List<byte[]> source = new ArrayList<>();
+            int maxLen = 0;
+
+            for (int i = 3; i < parts.length; i++) {
+                StoredValue sv = storage.get(parts[i]);
+
+                if (isExpired(sv)) {
+                    storage.remove(parts[i], sv);
+                    sv = null;
+                }
+
+                byte[] bytes = sv == null ? new byte[0] : sv.value.getBytes(StandardCharsets.ISO_8859_1);
+                source.add(bytes);
+                maxLen = Math.max(maxLen, bytes.length);
+            }
+
+            byte[] result = new byte[maxLen];
+
+            for (int i = 0; i < maxLen; i++) {
+                int value = 0xFF;
+
+                for (byte[] bytes : source) {
+                    int b = i < bytes.length ? bytes[i] & 0xFF : 0;
+                    value &= b;
+                }
+
+                result[i] = (byte) value;
+            }
+
+            if (maxLen == 0) {
+                storage.remove(dest);
+            }
+            else {
+                storage.put(dest, new StoredValue(new String(result, StandardCharsets.ISO_8859_1), -1));
+            }
+
+            sendToClient(":" + maxLen + "\r\n");
         }
     }
 
