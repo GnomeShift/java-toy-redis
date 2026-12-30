@@ -170,6 +170,13 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private List<String> snapshotList(String key) {
+        synchronized (listsLock) {
+            List<String> list = lists.get(key);
+            return list == null ? new ArrayList<>() : new ArrayList<>(list);
+        }
+    }
+
     private static void markKeyModified(String key, ConnectThread source) {
         for (ConnectThread connection : connections) {
             if (connection != source && connection.watchKeys.contains(key)) {
@@ -305,22 +312,11 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("LRANGE")) {
             String key = parts[1];
-            List<String> selected;
             int from = Integer.parseInt(parts[2]);
             int to = Integer.parseInt(parts[3]);
-
-            synchronized (listsLock) {
-                List<String> list = lists.get(key);
-
-                if (list == null) {
-                    selected = new ArrayList<>();
-                }
-                else {
-                    int[] range = normRange(list.size(), from, to);
-                    selected = range[0] <= range[1] ? new ArrayList<>(list.subList(range[0], range[1] + 1)) : new ArrayList<>();
-                }
-            }
-
+            List<String> list = snapshotList(key);
+            int[] range = normRange(list.size(), from, to);
+            List<String> selected = range[0] <= range[1] ? new ArrayList<>(list.subList(0, range[1] + 1)) : new ArrayList<>();
             sendToClient(buildBulkArray(selected));
         }
         else if (parts[0].equals("LPUSH")) {
