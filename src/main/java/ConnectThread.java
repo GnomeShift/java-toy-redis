@@ -1087,7 +1087,10 @@ public class ConnectThread extends Thread {
                 if (parts.length == 0) {
                     continue;
                 }
-
+                if (currentUser == null && !parts[0].equals("AUTH")) {
+                    sendToClient("-NOAUTH Authentication required.\r\n");
+                    continue;
+                }
                 if (inTransaction && !parts[0].equals("EXEC") && !parts[0].equals("DISCARD") && !parts[0].equals("WATCH")) {
                     transactions.add(parts);
                     sendToClient("+QUEUED\r\n");
