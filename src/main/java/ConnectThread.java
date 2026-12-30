@@ -63,6 +63,12 @@ public class ConnectThread extends Thread {
         return "$" + s.getBytes(StandardCharsets.UTF_8).length + "\r\n" + s + "\r\n";
     }
 
+    private String buildBulkArray(List<String> items) {
+        StringBuilder sb = new StringBuilder("*" + items.size() + "\r\n");
+        items.forEach(item -> sb.append(buildBulkString(item)));
+        return sb.toString();
+    }
+
     private String buildStreamEntry(Stream entry) {
         StringBuilder sb = new StringBuilder();
         sb.append("*2\r\n");
@@ -199,6 +205,20 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private int[] normRange(int size, int start, int end) {
+        if (start < 0) start += size;
+        if (start < 0) start = 0;
+        if (end < 0) end += size;
+        if (end >= size) end = size - 1;
+        return new int[]{start, end};
+    }
+
+    private List<Map.Entry<String, Double>> sortedEntries(Map<String, Double> zset) {
+        List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
+        entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
+        return entries;
+    }
+
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
             if (!subscriptions.isEmpty()) {
@@ -276,37 +296,12 @@ public class ConnectThread extends Thread {
                     selected = new ArrayList<>();
                 }
                 else {
-                    int size = list.size();
-
-                    if (from < 0) {
-                        from += size;
-                    }
-                    if (from < 0) {
-                        from = 0;
-                    }
-                    if (to < 0) {
-                        to += size;
-                    }
-                    if (to >= size) {
-                        to = size - 1;
-                    }
-
-                    if (from > to) {
-                        selected = new ArrayList<>();
-                    }
-                    else {
-                        selected = new ArrayList<>(list.subList(from, to + 1));
-                    }
+                    int[] range = normRange(list.size(), from, to);
+                    selected = range[0] <= range[1] ? new ArrayList<>(list.subList(range[0], range[1] + 1)) : new ArrayList<>();
                 }
             }
 
-            StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
-
-            for (String element : selected) {
-                sb.append(buildBulkString(element));
-            }
-
-            sendToClient(sb.toString());
+            sendToClient(buildBulkArray(selected));
         }
         else if (parts[0].equals("LPUSH")) {
             String key = parts[1];
@@ -764,8 +759,7 @@ public class ConnectThread extends Thread {
                 sendToClient("$-1\r\n");
             }
             else {
-                List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
-                entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
+                List<Map.Entry<String, Double>> entries = sortedEntries(zset);
                 int rank = -1;
 
                 for (int i = 0; i < entries.size(); i++) {
@@ -786,35 +780,15 @@ public class ConnectThread extends Thread {
             List<String> selected = new ArrayList<>();
 
             if (zset != null && !zset.isEmpty()) {
-                List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
-                entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
-                int size = entries.size();
+                List<Map.Entry<String, Double>> entries = sortedEntries(zset);
+                int[] range = normRange(entries.size(), start, end);
 
-                if (start < 0) {
-                    start += size;
-                }
-                if (start < 0) {
-                    start = 0;
-                }
-                if (end < 0) {
-                    end += size;
-                }
-                if (end >= size) {
-                    end = size - 1;
-                }
-
-                for (int i = start; i <= end; i++) {
+                for (int i = range[0]; i <= range[1]; i++) {
                     selected.add(entries.get(i).getKey());
                 }
             }
 
-            StringBuilder sb = new StringBuilder("*" + selected.size() + "\r\n");
-
-            for (String member : selected) {
-                sb.append(buildBulkString(member));
-            }
-
-            sendToClient(sb.toString());
+            sendToClient(buildBulkArray(selected));
         }
         else if (parts[0].equals("ZCARD")) {
             Map<String, Double> zset = sortedSets.get(parts[1]);
