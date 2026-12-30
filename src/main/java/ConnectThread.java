@@ -956,6 +956,29 @@ public class ConnectThread extends Thread {
 
             sendToClient(sb.toString());
         }
+        else if (parts[0].equals("GEODIST")) {
+            Map<String, Double> zset = sortedSets.get(parts[1]);
+            Double score = zset == null ? null : zset.get(parts[2]);
+            Double score2 = zset == null ? null : zset.get(parts[3]);
+
+            if (score == null || score2 == null) {
+                sendToClient("$-1\r\n");
+            }
+            else {
+                double[] coords = GeoScore.decode(score);
+                double[] coords2 = GeoScore.decode(score2);
+                double distance = GeoScore.distanceMeters(coords[0], coords[1], coords2[0], coords2[1]);
+
+                if (parts.length >= 5) {
+                    switch (parts[4]) {
+                        case "km" -> distance /= 1000;
+                        case "mi" -> distance /= 1609.34;
+                        case "ft" -> distance /= 0.3048;
+                    }
+                }
+                sendToClient(buildBulkString(String.format(Locale.ROOT, "%.4f", distance)));
+            }
+        }
     }
 
     public void run() {
