@@ -221,6 +221,16 @@ public class ConnectThread extends Thread {
         return v;
     }
 
+    private static long compactBits(long v) {
+        v &= 0x5555555555555555L;
+        v = (v | (v >> 1)) & 0x3333333333333333L;
+        v = (v | (v >> 2)) & 0x0F0F0F0F0F0F0F0FL;
+        v = (v | (v >> 4)) & 0x00FF00FF00FF00FFL;
+        v = (v | (v >> 8)) & 0x0000FFFF0000FFFFL;
+        v = (v | (v >> 16)) & 0x00000000FFFFFFFFL;
+        return v;
+    }
+
     private static double calcGeoScore(double longitude, double latitude) {
         double normLatitude = (1 << 26) * (latitude + 85.05112878) / (2 * 85.05112878);
         double normLongitude = (1 << 26) * (longitude + 180.0) / 360.0;
@@ -228,6 +238,15 @@ public class ConnectThread extends Thread {
         long lon = (long) normLongitude;
         long score = spreadBits(lat) | (spreadBits(lon) << 1);
         return (double) score;
+    }
+
+    private static double[] decodeGeoScore(double scoreValue) {
+        long score = (long) scoreValue;
+        long lat = compactBits(score);
+        long lon = compactBits(score >> 1);
+        double latitude = -85.05112878 + (2 * 85.05112878) * ((lat + 0.5) / (1 << 26));
+        double longitude = -180.0 + 360.0 * ((lon + 0.5) / (1 << 26));
+        return new double[]{longitude, latitude};
     }
 
     private void exec(String[] parts) throws IOException {
@@ -1044,6 +1063,26 @@ public class ConnectThread extends Thread {
 
                 sendToClient(":" + added + "\r\n");
             }
+        }
+        else if (parts[0].equals("GEOPOS")) {
+            Map<String, Double> zset = sortedSets.get(parts[1]);
+            StringBuilder sb = new StringBuilder("*" + (parts.length - 2) + "\r\n");
+
+            for (int i = 2; i < parts.length; i++) {
+                Double score = zset == null ? null : zset.get(parts[i]);
+
+                if (score == null) {
+                    sb.append("*-1\r\n");
+                }
+                else {
+                    double[] coords = decodeGeoScore(score);
+                    sb.append("*2\r\n");
+                    sb.append(buildBulkString(Double.toString(coords[0])));
+                    sb.append(buildBulkString(Double.toString(coords[1])));
+                }
+            }
+
+            sendToClient(sb.toString());
         }
     }
 
