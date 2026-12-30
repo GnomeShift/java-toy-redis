@@ -908,6 +908,17 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + bit + "\r\n");
         }
+        else if (parts[0].equals("STRLEN")) {
+            String key = parts[1];
+            StoredValue sv = storage.get(key);
+
+            if (isExpired(sv)) {
+                storage.remove(key, sv);
+                sv = null;
+            }
+
+            sendToClient(":" + (sv == null ? 0 : sv.value.getBytes(StandardCharsets.ISO_8859_1).length) + "\r\n");
+        }
     }
 
     public void run() {
