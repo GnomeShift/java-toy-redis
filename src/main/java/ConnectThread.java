@@ -919,6 +919,37 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + (sv == null ? 0 : sv.value.getBytes(StandardCharsets.ISO_8859_1).length) + "\r\n");
         }
+        else if (parts[0].equals("BITCOUNT")) {
+            String key = parts[1];
+            StoredValue sv = storage.get(key);
+
+            if (isExpired(sv)) {
+                storage.remove(key, sv);
+                sv = null;
+            }
+
+            int count = 0;
+
+            if (sv != null) {
+                byte[] bytes = sv.value.getBytes(StandardCharsets.ISO_8859_1);
+                int start = 0;
+                int end = bytes.length - 1;
+
+                if (parts.length >= 4) {
+                    start = Integer.parseInt(parts[2]);
+                    end = Integer.parseInt(parts[3]);
+                }
+                if (end >= bytes.length) {
+                    end = bytes.length - 1;
+                }
+
+                for (int i = start; i <= end; i++) {
+                    count += Integer.bitCount(bytes[i] & 0xFF);
+                }
+            }
+
+            sendToClient(":" + count + "\r\n");
+        }
     }
 
     public void run() {
