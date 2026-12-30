@@ -993,6 +993,37 @@ public class ConnectThread extends Thread {
 
             sendToClient(":" + maxLen + "\r\n");
         }
+        else if (parts[0].equals("GEOADD")) {
+            String key = parts[1];
+            List<String> members = new ArrayList<>();
+            boolean valid = true;
+
+            for (int i = 2; i + 2 < parts.length; i += 3) {
+                double longitude = Double.parseDouble(parts[i]);
+                double latitude = Double.parseDouble(parts[i + 1]);
+
+                if (!(longitude >= -180 && longitude <= 180) || !(latitude >= -85.05112878 && latitude <= 85.05112878)) {
+                    sendToClient("-ERR invalid longitude,latitude pair " + parts[i] + "," + parts[i + 1] + "\r\n");
+                    valid = false;
+                    break;
+                }
+
+                members.add(parts[i + 2]);
+            }
+
+            if (valid) {
+                Map<String, Double> zset = sortedSets.computeIfAbsent(key, _ -> new ConcurrentHashMap<>());
+                int added = 0;
+
+                for (String member : members) {
+                    if (zset.put(member, 0.0) == null) {
+                        added++;
+                    }
+                }
+
+                sendToClient(":" + added + "\r\n");
+            }
+        }
     }
 
     public void run() {
