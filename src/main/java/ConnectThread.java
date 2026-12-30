@@ -1012,6 +1012,11 @@ public class ConnectThread extends Thread {
             if (parts[1].equals("WHOAMI")) {
                 sendToClient(buildBulkString("default"));
             }
+            else if (parts[1].equals("GETUSER")) {
+                if (parts[2].equals("default")) {
+                    sendToClient("*2\r\n" + buildBulkString("flags") + "*1\r\n" + buildBulkString("[]"));
+                }
+            }
         }
     }
 
