@@ -211,6 +211,25 @@ public class ConnectThread extends Thread {
         }
     }
 
+    private static long spreadBits(long v) {
+        v &= 0xFFFFFFFFL;
+        v = (v | (v << 16)) & 0x0000FFFF0000FFFFL;
+        v = (v | (v << 8)) & 0x00FF00FF00FF00FFL;
+        v = (v | (v << 4)) & 0x0F0F0F0F0F0F0F0FL;
+        v = (v | (v << 2)) & 0x3333333333333333L;
+        v = (v | (v << 1)) & 0x5555555555555555L;
+        return v;
+    }
+
+    private static double calcGeoScore(double longitude, double latitude) {
+        double normLatitude = (1 << 26) * (latitude + 85.05112878) / (2 * 85.05112878);
+        double normLongitude = (1 << 26) * (longitude + 180.0) / 360.0;
+        long lat = (long) normLatitude;
+        long lon = (long) normLongitude;
+        long score = spreadBits(lat) | (spreadBits(lon) << 1);
+        return (double) score;
+    }
+
     private void exec(String[] parts) throws IOException {
         if (parts[0].equals("PING")) {
             if (!subscriptions.isEmpty()) {
@@ -840,7 +859,7 @@ public class ConnectThread extends Thread {
                 sendToClient("$-1\r\n");
             }
             else {
-                sendToClient(buildBulkString(score.toString()));
+                sendToClient(buildBulkString(score == Math.rint(score) ? Long.toString(score.longValue()) : score.toString()));
             }
         }
         else if (parts[0].equals("ZREM")) {
@@ -996,6 +1015,7 @@ public class ConnectThread extends Thread {
         else if (parts[0].equals("GEOADD")) {
             String key = parts[1];
             List<String> members = new ArrayList<>();
+            List<Double> scores = new ArrayList<>();
             boolean valid = true;
 
             for (int i = 2; i + 2 < parts.length; i += 3) {
@@ -1009,14 +1029,15 @@ public class ConnectThread extends Thread {
                 }
 
                 members.add(parts[i + 2]);
+                scores.add(calcGeoScore(longitude, latitude));
             }
 
             if (valid) {
                 Map<String, Double> zset = sortedSets.computeIfAbsent(key, _ -> new ConcurrentHashMap<>());
                 int added = 0;
 
-                for (String member : members) {
-                    if (zset.put(member, 0.0) == null) {
+                for (int i  = 0; i < members.size(); i++) {
+                    if (zset.put(members.get(i), scores.get(i)) == null) {
                         added++;
                     }
                 }
