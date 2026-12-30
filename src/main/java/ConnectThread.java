@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -45,9 +47,14 @@ public class ConnectThread extends Thread {
     public static final Map<String, Set<ConnectThread>> subscribers = new ConcurrentHashMap<>();
     // Sorted sets
     public static final Map<String, Map<String, Double>> sortedSets = new ConcurrentHashMap<>();
+    // Authentication
+    public static volatile boolean defaultUserNopass = true;
+    public static final Set<String> defaultUserPasswords = ConcurrentHashMap.newKeySet();
+    public String currentUser;
 
     public ConnectThread(Socket clientSocket) {
         this.clientSocket = clientSocket;
+        currentUser = defaultUserNopass ? "default" : null;
     }
 
     private void sendToClient(String response) throws IOException {
@@ -254,6 +261,16 @@ public class ConnectThread extends Thread {
         List<Map.Entry<String, Double>> entries = new ArrayList<>(zset.entrySet());
         entries.sort(Comparator.comparingDouble((Map.Entry<String, Double> a) -> a.getValue()).thenComparing(Map.Entry::getKey));
         return entries;
+    }
+
+    private static String sha256Hex(String password) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(password.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        }
+        catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void exec(String[] parts) throws IOException {
@@ -1010,12 +1027,39 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("ACL")) {
             if (parts[1].equals("WHOAMI")) {
-                sendToClient(buildBulkString("default"));
+                sendToClient(buildBulkString(currentUser == null ? "default" : currentUser));
             }
             else if (parts[1].equals("GETUSER")) {
-                if (parts[2].equals("default")) {
-                    sendToClient("*4\r\n" + buildBulkString("flags") + "*1\r\n" + buildBulkString("nopass") + buildBulkString("passwords") + "*0\r\n");
+                if (!parts[2].equals("default")) {
+                    sendToClient("*-1\r\n");
                 }
+                else {
+                    StringBuilder sb = new StringBuilder("*4\r\n");
+                    sb.append(buildBulkString("flags"));
+                    sb.append(defaultUserNopass ? "*1\r\n" + buildBulkString("nopass") : "*0\r\n");
+                    sb.append(buildBulkString("passwords"));
+                    sb.append("*").append(defaultUserPasswords.size()).append("\r\n");
+
+                    for (String hash : defaultUserPasswords) {
+                        sb.append(buildBulkString(hash));
+                    }
+                    sendToClient(sb.toString());
+                }
+            }
+            else if (parts[1].equals("SETUSER")) {
+                if (parts[2].equals("default")) {
+                    for (int i = 3; i < parts.length; i++) {
+                        if (parts[i].startsWith(">")) {
+                            defaultUserPasswords.add(sha256Hex(parts[i].substring(1)));
+                            defaultUserNopass = false;
+                        }
+                        else if (parts[i].equals("nopass")) {
+                            defaultUserNopass = true;
+                            defaultUserPasswords.clear();
+                        }
+                    }
+                }
+                sendToClient("+OK\r\n");
             }
         }
     }
