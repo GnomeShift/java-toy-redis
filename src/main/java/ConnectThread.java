@@ -884,6 +884,30 @@ public class ConnectThread extends Thread {
             storage.put(key, new StoredValue(new String(bytes, StandardCharsets.ISO_8859_1), expiresAt));
             sendToClient(":" + original + "\r\n");
         }
+        else if (parts[0].equals("GETBIT")) {
+            String key = parts[1];
+            int offset = Integer.parseInt(parts[2]);
+            int byteIndex = offset / 8;
+            int bitIndex = 7 - (offset % 8);
+            StoredValue sv = storage.get(key);
+
+            if (isExpired(sv)) {
+                storage.remove(key, sv);
+                sv = null;
+            }
+
+            int bit = 0;
+
+            if (sv != null) {
+                byte[] bytes = sv.value.getBytes(StandardCharsets.ISO_8859_1);
+
+                if (byteIndex < bytes.length) {
+                    bit = (bytes[byteIndex] & (1 << bitIndex)) != 0 ? 1 : 0;
+                }
+            }
+
+            sendToClient(":" + bit + "\r\n");
+        }
     }
 
     public void run() {
