@@ -1008,6 +1008,11 @@ public class ConnectThread extends Thread {
             }
             sendToClient(buildBulkArray(result));
         }
+        else if (parts[0].equals("ACL")) {
+            if (parts[1].equals("WHOAMI")) {
+                sendToClient(buildBulkString("default"));
+            }
+        }
     }
 
     public void run() {
