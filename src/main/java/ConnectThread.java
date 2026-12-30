@@ -116,23 +116,11 @@ public class ConnectThread extends Thread {
     }
 
     private List<String> getOrCreateList(String key) {
-        List<String> list = lists.get(key);
-
-        if (list == null) {
-            list = new ArrayList<>();
-            lists.put(key, list);
-        }
-        return list;
+        return lists.computeIfAbsent(key, _ -> new ArrayList<>());
     }
 
     private List<Stream> getOrCreateStream(String key) {
-        List<Stream> stream = streams.get(key);
-
-        if (stream == null) {
-            stream = new ArrayList<>();
-            streams.put(key, stream);
-        }
-        return stream;
+        return streams.computeIfAbsent(key, _ -> new ArrayList<>());
     }
 
     private List<Stream> snapshotStream(String key) {
