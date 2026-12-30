@@ -953,6 +953,8 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("BITOP")) {
             String dest = parts[2];
+            String operation = parts[1];
+            boolean isAnd = operation.equalsIgnoreCase("AND");
             List<byte[]> source = new ArrayList<>();
             int maxLen = 0;
 
@@ -972,11 +974,11 @@ public class ConnectThread extends Thread {
             byte[] result = new byte[maxLen];
 
             for (int i = 0; i < maxLen; i++) {
-                int value = 0xFF;
+                int value = isAnd ? 0xFF : 0;
 
                 for (byte[] bytes : source) {
                     int b = i < bytes.length ? bytes[i] & 0xFF : 0;
-                    value &= b;
+                    value = isAnd ? (value & b) : (value | b);
                 }
 
                 result[i] = (byte) value;
