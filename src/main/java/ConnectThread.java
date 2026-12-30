@@ -316,7 +316,7 @@ public class ConnectThread extends Thread {
             int to = Integer.parseInt(parts[3]);
             List<String> list = snapshotList(key);
             int[] range = normRange(list.size(), from, to);
-            List<String> selected = range[0] <= range[1] ? new ArrayList<>(list.subList(0, range[1] + 1)) : new ArrayList<>();
+            List<String> selected = range[0] <= range[1] ? new ArrayList<>(list.subList(range[0], range[1] + 1)) : new ArrayList<>();
             sendToClient(buildBulkArray(selected));
         }
         else if (parts[0].equals("LPUSH")) {
