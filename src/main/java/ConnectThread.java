@@ -979,6 +979,35 @@ public class ConnectThread extends Thread {
                 sendToClient(buildBulkString(String.format(Locale.ROOT, "%.4f", distance)));
             }
         }
+        else if (parts[0].equals("GEOSEARCH")) {
+            String key = parts[1];
+            double longitude = Double.parseDouble(parts[3]);
+            double latitude = Double.parseDouble(parts[4]);
+            double radius =  Double.parseDouble(parts[6]);
+            String unit = parts[7];
+
+            double radiusMeters = switch (unit.toLowerCase()) {
+                case "km" -> radius * 1000;
+                case "mi" -> radius * 1609.34;
+                case "ft" -> radius * 0.3048;
+                default -> radius;
+            };
+
+            Map<String, Double> zset = sortedSets.get(key);
+            List<String> result = new ArrayList<>();
+
+            if (zset != null) {
+                for (Map.Entry<String, Double> entry : zset.entrySet()) {
+                    double[] coords = GeoScore.decode(entry.getValue());
+                    double distance = GeoScore.distanceMeters(longitude, latitude, coords[0], coords[1]);
+
+                    if (distance <= radiusMeters) {
+                        result.add(entry.getKey());
+                    }
+                }
+            }
+            sendToClient(buildBulkArray(result));
+        }
     }
 
     public void run() {
