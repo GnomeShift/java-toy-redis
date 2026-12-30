@@ -140,6 +140,21 @@ public class ConnectThread extends Thread {
         return lists.computeIfAbsent(key, _ -> new ArrayList<>());
     }
 
+    private List<String> popLeft(String key, int count) {
+        List<String> popped = new ArrayList<>();
+
+        synchronized (listsLock) {
+            List<String> list = lists.get(key);
+
+            if (list != null) {
+                for (int i = 0; i < count && !list.isEmpty(); i++) {
+                    popped.add(list.removeFirst());
+                }
+            }
+        }
+        return popped;
+    }
+
     private List<Stream> getOrCreateStream(String key) {
         return streams.computeIfAbsent(key, _ -> new ArrayList<>());
     }
@@ -340,42 +355,14 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("LPOP")) {
             String key = parts[1];
-            String resp;
 
-            synchronized (listsLock) {
-                List<String> list = lists.get(key);
-
-                if (parts.length >= 3) {
-                    int count = Integer.parseInt(parts[2]);
-
-                    if (list == null || list.isEmpty()) {
-                        resp = "*0\r\n";
-                    }
-                    else {
-                        int num = Math.min(count, list.size());
-                        StringBuilder sb = new StringBuilder("*" + num + "\r\n");
-
-                        for (int i = 0; i < num; i++) {
-                            String element = list.removeFirst();
-                            sb.append(buildBulkString(element));
-                        }
-
-                        resp = sb.toString();
-                    }
-                }
-                else {
-                    if (list == null || list.isEmpty()) {
-                        resp = "$-1\r\n";
-                    }
-                    else {
-                        // In Redis, if the list becomes empty, the key is removed. But not now
-                        String element = list.removeFirst();
-                        resp = buildBulkString(element);
-                    }
-                }
+            if (parts.length >= 3) {
+                sendToClient(buildBulkArray(popLeft(key, Integer.parseInt(parts[2]))));
             }
-
-            sendToClient(resp);
+            else {
+                List<String> popped = popLeft(key, 1);
+                sendToClient(popped.isEmpty() ? "$-1\r\n" : buildBulkString(popped.getFirst()));
+            }
         }
         else if (parts[0].equals("BLPOP")) {
             String key = parts[1];
@@ -387,13 +374,12 @@ public class ConnectThread extends Thread {
                 expiryTime = System.currentTimeMillis() + (long) (timeoutSec * 1000);
             }
 
-            while (element == null) {
-                synchronized (listsLock) {
-                    List<String> list = lists.get(key);
+            while (true) {
+                List<String> popped = popLeft(key, 1);
 
-                    if (list != null && !list.isEmpty()) {
-                        element = list.removeFirst();
-                    }
+                if (!popped.isEmpty()) {
+                    element = popped.getFirst();
+                    break;
                 }
 
                 if (System.currentTimeMillis() >= expiryTime) {
