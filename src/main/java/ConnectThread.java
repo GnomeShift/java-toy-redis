@@ -121,6 +121,16 @@ public class ConnectThread extends Thread {
         return sv != null && sv.expiresAtMillis != -1 && System.currentTimeMillis() >= sv.expiresAtMillis;
     }
 
+    private StoredValue getRealValue(String key) {
+        StoredValue sv = storage.get(key);
+
+        if (isExpired(sv)) {
+            storage.remove(key, sv);
+            sv = null;
+        }
+        return sv;
+    }
+
     private List<String> getOrCreateList(String key) {
         return lists.computeIfAbsent(key, _ -> new ArrayList<>());
     }
@@ -258,18 +268,8 @@ public class ConnectThread extends Thread {
             sendToClient("+OK\r\n");
         }
         else if (parts[0].equals("GET")) {
-            StoredValue sv = storage.get(parts[1]);
-
-            if (sv == null || isExpired(sv)) {
-                if (sv != null) {
-                    storage.remove(parts[1], sv);
-                }
-
-                sendToClient("$-1\r\n");
-            }
-            else {
-                sendToClient(buildBulkString(sv.value));
-            }
+            StoredValue sv = getRealValue(parts[1]);
+            sendToClient(sv == null ? "$-1\r\n" : buildBulkString(sv.value));
         }
         else if (parts[0].equals("RPUSH")) {
             String key = parts[1];
@@ -419,14 +419,10 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("TYPE")) {
             String key = parts[1];
-            StoredValue sv = storage.get(key);
+            StoredValue sv = getRealValue(key);
             List<Stream> stream = snapshotStream(key);
             String resp;
 
-            if (isExpired(sv)) {
-                storage.remove(key, sv);
-                sv = null;
-            }
             if (sv != null) {
                 resp = "+string\r\n";
             }
@@ -825,12 +821,7 @@ public class ConnectThread extends Thread {
             int bitValue = Integer.parseInt(parts[3]);
             int byteIndex = offset / 8;
             int bitIndex = 7 - (offset % 8);
-            StoredValue sv = storage.get(key);
-
-            if (isExpired(sv)) {
-                storage.remove(key, sv);
-                sv = null;
-            }
+            StoredValue sv = getRealValue(key);
 
             byte[] oldBytes = sv == null ? new byte[0] : sv.value.getBytes(StandardCharsets.ISO_8859_1);
             byte[] bytes = Arrays.copyOf(oldBytes, Math.max(oldBytes.length, byteIndex + 1));
@@ -852,12 +843,7 @@ public class ConnectThread extends Thread {
             int offset = Integer.parseInt(parts[2]);
             int byteIndex = offset / 8;
             int bitIndex = 7 - (offset % 8);
-            StoredValue sv = storage.get(key);
-
-            if (isExpired(sv)) {
-                storage.remove(key, sv);
-                sv = null;
-            }
+            StoredValue sv = getRealValue(key);
 
             int bit = 0;
 
@@ -873,24 +859,12 @@ public class ConnectThread extends Thread {
         }
         else if (parts[0].equals("STRLEN")) {
             String key = parts[1];
-            StoredValue sv = storage.get(key);
-
-            if (isExpired(sv)) {
-                storage.remove(key, sv);
-                sv = null;
-            }
-
+            StoredValue sv = getRealValue(key);
             sendToClient(":" + (sv == null ? 0 : sv.value.getBytes(StandardCharsets.ISO_8859_1).length) + "\r\n");
         }
         else if (parts[0].equals("BITCOUNT")) {
             String key = parts[1];
-            StoredValue sv = storage.get(key);
-
-            if (isExpired(sv)) {
-                storage.remove(key, sv);
-                sv = null;
-            }
-
+            StoredValue sv = getRealValue(key);
             int count = 0;
 
             if (sv != null) {
@@ -921,13 +895,7 @@ public class ConnectThread extends Thread {
             int maxLen = 0;
 
             for (int i = 3; i < parts.length; i++) {
-                StoredValue sv = storage.get(parts[i]);
-
-                if (isExpired(sv)) {
-                    storage.remove(parts[i], sv);
-                    sv = null;
-                }
-
+                StoredValue sv = getRealValue(parts[i]);
                 byte[] bytes = sv == null ? new byte[0] : sv.value.getBytes(StandardCharsets.ISO_8859_1);
                 source.add(bytes);
                 maxLen = Math.max(maxLen, bytes.length);
