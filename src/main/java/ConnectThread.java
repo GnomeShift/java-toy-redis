@@ -1014,7 +1014,7 @@ public class ConnectThread extends Thread {
             }
             else if (parts[1].equals("GETUSER")) {
                 if (parts[2].equals("default")) {
-                    sendToClient("*2\r\n" + buildBulkString("flags") + "*1\r\n" + buildBulkString("nopass"));
+                    sendToClient("*4\r\n" + buildBulkString("flags") + "*1\r\n" + buildBulkString("nopass") + buildBulkString("passwords") + "*0\r\n");
                 }
             }
         }
