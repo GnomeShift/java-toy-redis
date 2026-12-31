@@ -1,33 +1,49 @@
+<h1 align="center">Java Toy Redis</h1>
+
 [![progress-banner](https://backend.codecrafters.io/progress/redis/f81bb17e-dc9c-430b-8a46-41b89e9bd34a)](https://app.codecrafters.io/users/AltAndGen?r=2qF)
 
-This is a starting point for Java solutions to the
-["Build Your Own Redis" Challenge](https://codecrafters.io/challenges/redis).
+# Overview
+A small Redis-compatible server written entirely from scratch.
+I built it by following ["Build Your Own Redis" Challenge](https://codecrafters.io/challenges/redis).
+The point was to build a toy Redis clone that's capable of handling basic commands.
 
-In this challenge, you'll build a toy Redis clone that's capable of handling
-basic commands like `PING`, `SET` and `GET`. Along the way we'll learn about
-event loops, the Redis protocol and more.
+No Redis library is used - just raw sockets, my own RESP parser, and plain Java collections.
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
-
-# Passing the first stage
-
-The entry point for your Redis implementation is in `src/main/java/Main.java`.
-Study and uncomment the relevant code, then run the command below to execute the
-tests on our servers:
-
-```sh
-codecrafters submit
+## Running
+```bash
+./your_program.sh --port 6379
 ```
 
-That's all!
+Then connect to it with any Redis client:
+```bash
+redis-cli -p 6379 SET hello world
+redis-cli -p 6379 GET hello
+```
 
-# Stage 2 & beyond
+Useful flags:
+- `--port <port>` - port to listen on.
+- `--dir <dir>`, `--dbfilename <file>` - RDB persistence.
+- `--appendonly yes` - AOF persistence (`--appenddirname`, `--appendfilename`, `--appendfsync` supported).
+- `--replicaof <host> <port>` - start as a replica of another instance.
 
-Note: This section is for stages 2 and beyond.
+## Features
+- **Strings** with expiry, lists, streams (`XADD`/`XRANGE`/`XREAD`).
+- **Transactions**: `MULTI`/`EXEC`/`DISCARD`, optimistic locking with `WATCH`/`UNWATCH`.
+- **Replication**: handshake, `PSYNC`, offset tracking, `WAIT`.
+- **Persistence**: loads RDB files, appends `SET` commands to an AOF and replays it.
+- **Pub/Sub**: `SUBSCRIBE`/`UNSUBSCRIBE`/`PUBLISH` with Subscribed-mode restrictions.
+- **Sorted sets**: `ZADD`, `ZRANK`, `ZRANGE`, `ZCARD`, `ZSCORE`, `ZREM`.
+- **Bitmaps**: `SETBIT`, `GETBIT`, `STRLEN`, `BITCOUNT`, `BITOP AND/OR`.
+- **Geospatial**: `GEOADD`, `GEOPOS`, `GEODIST`, `GEOSEARCH` using Redis geoscore encoding.
+- **Authentication**: `ACL WHOAMI/GETUSER/SETUSER`, `AUTH` for the `default` user.
 
-1. Ensure you have `mvn` installed locally
-1. Run `./your_program.sh` to run your Redis server, which is implemented in
-   `src/main/java/Main.java`.
-1. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+A few implementation notes:
+- Shared state lives in concurrent maps, list and stream mutations are guarded by locks.
+- Bitmaps are stored as ordinary strings, mapped via ISO-8859-1.
+- Geo coordinates are stored as sorted-set members whose score is the 52-bit interleaved geoscore of latitude/longitude.
+- Java 25+ and Maven is required.
+
+<p align="center">
+   <i>© GnomeShift 2026 - present</i><br>
+   <i>Licensed under <a href="https://github.com/GnomeShift/java-toy-redis/blob/HEAD/LICENSE">MIT</a></i>
+</p>
